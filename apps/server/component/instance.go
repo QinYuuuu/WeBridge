@@ -14,6 +14,7 @@ import (
 
 	"webridge/apps/server/builder/container"
 	"webridge/apps/server/builder/store/database"
+	"webridge/apps/server/builder/store/preview"
 	"webridge/apps/server/builder/worker"
 	"webridge/apps/server/common/config"
 	"webridge/apps/server/common/types"
@@ -30,6 +31,7 @@ type Instance interface {
 	ClosePreview(id, preview, token string) error
 	OpenControl(ctx context.Context, id, preview, token string) (io.ReadWriteCloser, error)
 	Run(ctx context.Context)
+	// Close shuts down all preview and control sessions in this process.
 	Close() error
 }
 
@@ -39,7 +41,7 @@ type instanceComponentImpl struct {
 	runtime       container.Runtime
 	clientForPort func(uint16) worker.Client
 	wake          chan struct{}
-	previews      previewStore
+	previews      preview.Store
 }
 
 // NewInstanceComponent requires database.InitDB to have completed at startup.
@@ -58,6 +60,7 @@ func NewInstanceComponentWithRuntime(rt container.Runtime, key string) Instance 
 		instances:  database.NewInstanceStore(),
 		operations: database.NewOperationStore(),
 		runtime:    rt,
+		previews:   preview.GetStore(),
 		wake:       make(chan struct{}, 1),
 	}
 	if key != "" {
@@ -67,7 +70,7 @@ func NewInstanceComponentWithRuntime(rt container.Runtime, key string) Instance 
 }
 
 func (c *instanceComponentImpl) Close() error {
-	c.previews.closeAll()
+	c.previews.CloseAll()
 	return nil
 }
 
@@ -152,7 +155,7 @@ func (c *instanceComponentImpl) Submit(ctx context.Context, id, kind, key string
 	}
 	if op.Status == "QUEUED" {
 		if kind == "stop" || kind == "delete" {
-			c.previews.purge(id)
+			c.previews.Purge(id)
 		}
 		select {
 		case c.wake <- struct{}{}:
@@ -178,7 +181,7 @@ func (c *instanceComponentImpl) reconcile(ctx context.Context, i *database.Insta
 		return nil
 	}
 	if i.Boot != result.Boot || result.State != "RUNNING" {
-		c.previews.purge(i.PublicID)
+		c.previews.Purge(i.PublicID)
 	}
 	if result.Boot != "" && result.Boot != i.Boot {
 		i.Generation++
@@ -247,7 +250,7 @@ func (c *instanceComponentImpl) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			c.previews.purge("")
+			c.previews.Purge("")
 			collect(false, true)
 		case <-c.wake:
 			collect(false, false)

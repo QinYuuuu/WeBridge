@@ -10,6 +10,9 @@ packages:
     interfaces:
       InstanceStore:
       OperationStore:
+  webridge/apps/server/builder/store/preview:
+    interfaces:
+      Store:
   webridge/apps/server/builder/worker:
     interfaces:
       Client:
