@@ -6,7 +6,7 @@ import (
 
 	"webridge/apps/server/api/handler"
 	"webridge/apps/server/common/config"
-	"webridge/apps/web"
+	"webridge/apps/server/web"
 )
 
 type Router struct {
