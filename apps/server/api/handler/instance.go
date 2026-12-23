@@ -12,11 +12,11 @@ import (
 )
 
 type InstanceHandler struct {
-	instances *component.InstanceComponent
+	instances component.InstanceComponent
 	mode      string
 }
 
-func NewInstanceHandler(instances *component.InstanceComponent, mode string) *InstanceHandler {
+func NewInstanceHandler(instances component.InstanceComponent, mode string) *InstanceHandler {
 	return &InstanceHandler{instances, mode}
 }
 

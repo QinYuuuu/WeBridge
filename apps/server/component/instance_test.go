@@ -11,17 +11,38 @@ import (
 
 	mockcontainer "webridge/_mocks/webridge/apps/server/builder/container"
 	"webridge/apps/server/builder/container"
-	"webridge/apps/server/builder/store/database"
+	"webridge/apps/server/common/config"
 	"webridge/apps/server/common/types"
 )
+
+func TestNewInstanceComponent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "instances.db")
+	c, err := NewInstanceComponent(&config.Config{Runtime: "invalid", DBPath: path})
+	require.ErrorContains(t, err, "invalid runtime")
+	require.Nil(t, c)
+	require.NoFileExists(t, path)
+
+	c, err = NewInstanceComponent(&config.Config{Runtime: "wslc", DBPath: t.TempDir()})
+	require.Error(t, err)
+	require.Nil(t, c)
+
+	for _, mode := range []string{"wslc", "docker"} {
+		t.Run(mode, func(t *testing.T) {
+			c, err := NewInstanceComponent(&config.Config{Runtime: mode, DBPath: ":memory:"})
+			require.NoError(t, err)
+			defer c.Close()
+			_, err = c.Create(t.Context(), "key", "test")
+			require.NoError(t, err)
+		})
+	}
+}
 
 func TestConcurrentSubmissionAndRecovery(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "instances.db")
-	db, err := database.NewDB(t.Context(), database.DBConfig{DSN: path})
-	require.NoError(t, err)
 	runtime := mockcontainer.NewMockRuntime(t)
-	c := NewInstanceComponent(database.NewInstanceStoreWithDB(db), database.NewOperationStoreWithDB(db), runtime)
+	c, err := newInstanceComponent(path, runtime)
+	require.NoError(t, err)
 	a, err := c.Create(ctx, "key", "alpha")
 	require.NoError(t, err)
 	b, err := c.Create(ctx, "key2", "beta")
@@ -40,12 +61,11 @@ func TestConcurrentSubmissionAndRecovery(t *testing.T) {
 		require.Equal(t, ops[0], ops[j])
 	}
 	require.NoError(t, c.operations.MarkRunning(ctx, ops[0].ID))
-	require.NoError(t, db.Close())
+	require.NoError(t, c.Close())
 
-	db, err = database.NewDB(t.Context(), database.DBConfig{DSN: path})
+	c, err = newInstanceComponent(path, runtime)
 	require.NoError(t, err)
-	defer db.Close()
-	c = NewInstanceComponent(database.NewInstanceStoreWithDB(db), database.NewOperationStoreWithDB(db), runtime)
+	defer c.Close()
 	spec := container.Spec{InstanceID: a.ID, Profile: a.Profile}
 	// The container was started before a crash. Recover without starting it twice.
 	runtime.EXPECT().Inspect(mock.Anything, spec).Return(container.State{Exists: true, Running: true, Ready: true, BootID: "boot1"}, nil).Twice()
@@ -75,11 +95,10 @@ func TestFailedAndUnconfirmedStarts(t *testing.T) {
 		{errors.New("lost connection"), "UNKNOWN_EFFECT"},
 	} {
 		t.Run(tc.status, func(t *testing.T) {
-			db, err := database.NewDB(t.Context(), database.DBConfig{DSN: ":memory:"})
-			require.NoError(t, err)
-			defer db.Close()
 			runtime := mockcontainer.NewMockRuntime(t)
-			c := NewInstanceComponent(database.NewInstanceStoreWithDB(db), database.NewOperationStoreWithDB(db), runtime)
+			c, err := newInstanceComponent(":memory:", runtime)
+			require.NoError(t, err)
+			defer c.Close()
 			i, err := c.Create(ctx, "a", "A")
 			require.NoError(t, err)
 			op, err := c.Submit(ctx, i.ID, "start", "key")

@@ -1,19 +1,25 @@
 package container
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
-type Docker struct{}
+type docker struct{}
 
-const dockerCLI cli = "docker"
-
-func (Docker) Inspect(ctx context.Context, spec Spec) (State, error) {
-	return dockerCLI.inspect(ctx, spec)
+// NewDocker returns a placeholder until the Docker backend is implemented.
+func NewDocker() Runtime {
+	return &docker{}
 }
 
-func (Docker) Start(ctx context.Context, spec Spec) error {
-	return dockerCLI.start(ctx, spec, "--pids-limit", "128")
+func (*docker) Inspect(context.Context, Spec) (State, error) {
+	return State{}, errors.ErrUnsupported
 }
 
-func (Docker) Stop(ctx context.Context, spec Spec) error {
-	return dockerCLI.stop(ctx, spec)
+func (*docker) Start(context.Context, Spec) error {
+	return errors.ErrUnsupported
+}
+
+func (*docker) Stop(context.Context, Spec) error {
+	return errors.ErrUnsupported
 }

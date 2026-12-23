@@ -3,15 +3,27 @@ package component
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"webridge/apps/server/builder/container"
 	"webridge/apps/server/common/types"
 )
 
+func newRuntime(mode string) (container.Runtime, error) {
+	switch mode {
+	case "wslc":
+		return container.NewWSLC(), nil
+	case "docker":
+		return container.NewDocker(), nil
+	default:
+		return nil, fmt.Errorf("invalid runtime %q", mode)
+	}
+}
+
 // Periodic inspection is read-only. A pending operation or startup recovery
 // may change the environment after checking its current state.
-func (c *InstanceComponent) syncContainer(ctx context.Context, i types.Instance, apply bool) types.Observation {
+func (c *instanceComponentImpl) syncContainer(ctx context.Context, i types.Instance, apply bool) types.Observation {
 	spec := container.Spec{InstanceID: i.ID, Profile: i.Profile}
 	state, err := c.runtime.Inspect(ctx, spec)
 	if err != nil {

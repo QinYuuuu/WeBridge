@@ -12,18 +12,71 @@ import (
 
 	"webridge/apps/server/builder/container"
 	"webridge/apps/server/builder/store/database"
+	"webridge/apps/server/common/config"
 	"webridge/apps/server/common/types"
 )
 
-type InstanceComponent struct {
+type InstanceComponent interface {
+	Create(ctx context.Context, key, name string) (types.Instance, error)
+	Get(ctx context.Context, id string) (types.Instance, error)
+	List(ctx context.Context) ([]types.Instance, error)
+	Operation(ctx context.Context, id string) (types.Operation, error)
+	Submit(ctx context.Context, id, kind, key string) (types.Operation, error)
+	Run(ctx context.Context)
+	Close() error
+}
+
+type instanceComponentImpl struct {
+	db         *database.DB
 	instances  database.InstanceStore
 	operations database.OperationStore
 	runtime    container.Runtime
 	wake       chan struct{}
 }
 
-func NewInstanceComponent(instances database.InstanceStore, operations database.OperationStore, runtime container.Runtime) *InstanceComponent {
-	return &InstanceComponent{instances: instances, operations: operations, runtime: runtime, wake: make(chan struct{}, 1)}
+func NewInstanceComponent(cfg *config.Config) (InstanceComponent, error) {
+	rt, err := newRuntime(cfg.Runtime)
+	if err != nil {
+		return nil, err
+	}
+	path := cfg.DBPath
+	if path == "" {
+		path = ".webridge/instances-" + cfg.Runtime + ".db"
+	}
+	c, err := newInstanceComponent(path, rt)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// NewTestInstanceComponent runs integration tests with an isolated in-memory database.
+func NewTestInstanceComponent(rt container.Runtime) (InstanceComponent, error) {
+	c, err := newInstanceComponent(":memory:", rt)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func newInstanceComponent(path string, rt container.Runtime) (*instanceComponentImpl, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	db, err := database.NewDB(ctx, database.DBConfig{Dialect: database.DialectSQLite, DSN: path})
+	if err != nil {
+		return nil, err
+	}
+	return &instanceComponentImpl{
+		db:         db,
+		instances:  database.NewInstanceStoreWithDB(db),
+		operations: database.NewOperationStoreWithDB(db),
+		runtime:    rt,
+		wake:       make(chan struct{}, 1),
+	}, nil
+}
+
+func (c *instanceComponentImpl) Close() error {
+	return c.db.Close()
 }
 
 func instanceDTO(i database.Instance) types.Instance {
@@ -41,7 +94,7 @@ func operationDTO(op *database.Operation) types.Operation {
 	}
 }
 
-func (c *InstanceComponent) Create(ctx context.Context, key, name string) (types.Instance, error) {
+func (c *instanceComponentImpl) Create(ctx context.Context, key, name string) (types.Instance, error) {
 	name = strings.TrimSpace(name)
 	if utf8.RuneCountInString(name) > 64 || strings.ContainsRune(name, '\x00') {
 		return types.Instance{}, types.ErrInvalid
@@ -56,7 +109,7 @@ func (c *InstanceComponent) Create(ctx context.Context, key, name string) (types
 	return instanceDTO(*i), nil
 }
 
-func (c *InstanceComponent) Get(ctx context.Context, id string) (types.Instance, error) {
+func (c *instanceComponentImpl) Get(ctx context.Context, id string) (types.Instance, error) {
 	i, err := c.instances.FindByPublicID(ctx, id)
 	if err != nil {
 		return types.Instance{}, err
@@ -64,7 +117,7 @@ func (c *InstanceComponent) Get(ctx context.Context, id string) (types.Instance,
 	return instanceDTO(*i), nil
 }
 
-func (c *InstanceComponent) List(ctx context.Context) ([]types.Instance, error) {
+func (c *instanceComponentImpl) List(ctx context.Context) ([]types.Instance, error) {
 	instances, err := c.instances.List(ctx)
 	if err != nil {
 		return nil, err
@@ -76,7 +129,7 @@ func (c *InstanceComponent) List(ctx context.Context) ([]types.Instance, error) 
 	return items, nil
 }
 
-func (c *InstanceComponent) Operation(ctx context.Context, id string) (types.Operation, error) {
+func (c *instanceComponentImpl) Operation(ctx context.Context, id string) (types.Operation, error) {
 	op, err := c.operations.FindByPublicID(ctx, id)
 	if err != nil {
 		return types.Operation{}, err
@@ -84,7 +137,7 @@ func (c *InstanceComponent) Operation(ctx context.Context, id string) (types.Ope
 	return operationDTO(op), nil
 }
 
-func (c *InstanceComponent) Submit(ctx context.Context, id, kind, key string) (types.Operation, error) {
+func (c *instanceComponentImpl) Submit(ctx context.Context, id, kind, key string) (types.Operation, error) {
 	var desired, state string
 	switch kind {
 	case "start":
@@ -109,7 +162,7 @@ func (c *InstanceComponent) Submit(ctx context.Context, id, kind, key string) (t
 	return operationDTO(op), nil
 }
 
-func (c *InstanceComponent) reconcile(ctx context.Context, i *database.Instance, recovering bool) error {
+func (c *instanceComponentImpl) reconcile(ctx context.Context, i *database.Instance, recovering bool) error {
 	if i.Pending != "" {
 		if err := c.operations.MarkRunning(ctx, i.Pending); err != nil {
 			return err
@@ -139,7 +192,7 @@ func (c *InstanceComponent) reconcile(ctx context.Context, i *database.Instance,
 
 // One in-flight reconciliation per instance, with independent instances in parallel.
 // Notifications are hints. SQLite is the durable queue, including after a crash.
-func (c *InstanceComponent) Run(ctx context.Context) {
+func (c *instanceComponentImpl) Run(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	var wg sync.WaitGroup
