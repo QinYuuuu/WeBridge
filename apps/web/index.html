@@ -30,11 +30,18 @@
       <div class="top">
         <div>
           <h1>会话控制台</h1>
-          <p>本地模拟环境 · 不连接真实微信，也不会执行真实操作。</p>
+          <p>可在本机打开微信。下方会话中的登录和小程序操作均为模拟。</p>
         </div>
         <div id="controls" class="row"></div>
       </div>
       <div id="alert" role="alert" hidden></div>
+      <section class="client" aria-label="Windows 微信客户端">
+        <div>
+          <strong>本机微信</strong>
+          <p id="launch-status" role="status">连接本机后，可直接启动 Windows 微信客户端。</p>
+        </div>
+        <button id="launch" type="button" class="primary" disabled>启动微信</button>
+      </section>
       <div class="grid">
         <section class="work">
           <nav aria-label="会话进度">

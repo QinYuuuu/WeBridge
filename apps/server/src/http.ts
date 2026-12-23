@@ -5,6 +5,7 @@ import { exists, human, Problem, requireThat, type Identity } from '@webridge/co
 import type { RecordOfSession } from './store.ts'
 import { routes, validQuery, validKey } from './schema.ts'
 import { Service } from './service.ts'
+import { launchWeChat, type LaunchStatus } from './wechat.ts'
 
 function stream(
   service: Service,
@@ -83,8 +84,21 @@ async function readBody(req: IncomingMessage) {
     throw new Problem(400, 'BAD_INPUT', '无效 JSON。')
   }
 }
-export function serverFor(service: Service, tokens: Map<string, Identity>): RequestListener {
+async function readWrite(req: IncomingMessage, csrf?: string) {
+  if (!req.headers.authorization)
+    requireThat(csrf && req.headers['x-csrf-token'] === csrf, 403, 'CSRF_INVALID', '请求校验失败。')
+  const key = req.headers['idempotency-key']
+  requireThat(typeof key === 'string' && validKey(key), 400, 'BAD_INPUT', '缺少有效幂等键。')
+  return { key, body: await readBody(req) }
+}
+export function serverFor(
+  service: Service,
+  tokens: Map<string, Identity>,
+  launch = launchWeChat,
+): RequestListener {
   const cookies = new Map<string, { p: Identity; csrf: string }>()
+  const launches = new Map<string, Promise<LaunchStatus>>()
+  let pending: Promise<LaunchStatus> | undefined
   return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -107,11 +121,9 @@ export function serverFor(service: Service, tokens: Map<string, Identity>): Requ
         return res.end(data)
       }
       const auth = req.headers.authorization
-      const cookie = cookies.get(
-        req.headers.cookie?.match(/(?:^|;\s*)bridge_session=([a-f0-9]+)/)?.[1] ?? '',
-      )
+      const cookie = cookies.get(req.headers.cookie?.match(/(?:^|;\s*)bridge_session=([a-f0-9]+)/)?.[1] ?? '')
       const p = auth ? tokens.get(auth.match(/^Bearer (\S+)$/)?.[1] ?? '') : cookie?.p
-      requireThat(p && p.expires > Date.now(), 401, 'AUTH_REQUIRED', '请使用本机模拟密钥连接。')
+      requireThat(p && p.expires > Date.now(), 401, 'AUTH_REQUIRED', '请使用本机密钥连接。')
       if (pathname === '/mock/connect' && req.method === 'POST') {
         human(p)
         requireThat(auth)
@@ -126,6 +138,30 @@ export function serverFor(service: Service, tokens: Map<string, Identity>): Requ
         if (sid) service.owned(p, sid)
         return send(res, 200, { csrf: cookie.csrf, session_id: sid ?? null })
       }
+      if (pathname === '/local/wechat/launch' && req.method === 'POST') {
+        human(p)
+        requireThat(cookie && !auth)
+        validQuery('wechatLaunch', q)
+        const { key, body } = await readWrite(req, cookie.csrf)
+        requireThat(
+          body && typeof body === 'object' && !Array.isArray(body) && !Object.keys(body).length,
+          400,
+          'BAD_INPUT',
+          '启动微信只接受空对象。',
+        )
+        // Share concurrent clicks across tabs and replay retries within the browser session.
+        const scope = cookie.csrf + ':' + key
+        let result = launches.get(scope)
+        if (!result) {
+          pending ??= launch().finally(() => {
+            pending = undefined
+          })
+          result = pending
+          launches.set(scope, result)
+          if (launches.size > 128) launches.delete(launches.keys().next().value!)
+        }
+        return send(res, 200, { status: await result })
+      }
       const route = exists(routes.find((r) => r.method === req.method && r.pattern.test(pathname)))
       const resource = route.pattern.exec(pathname)?.[1]
       const kind = route.kind
@@ -134,17 +170,9 @@ export function serverFor(service: Service, tokens: Map<string, Identity>): Requ
       let key: string | undefined,
         body = {}
       if (req.method === 'POST') {
-        if (!auth)
-          requireThat(
-            cookie && req.headers['x-csrf-token'] === cookie.csrf,
-            403,
-            'CSRF_INVALID',
-            '请求校验失败。',
-          )
-        const k = req.headers['idempotency-key']
-        requireThat(typeof k === 'string' && validKey(k), 400, 'BAD_INPUT', '缺少有效幂等键。')
-        key = k
-        body = await readBody(req)
+        const write = await readWrite(req, cookie?.csrf)
+        key = write.key
+        body = write.body
         requireThat(route.body?.(body), 400, 'BAD_INPUT', '请求不符合接口契约。')
       }
       const data = await service.handle({ kind, body, principal: p, resource, query: q, key })

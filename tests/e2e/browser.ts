@@ -8,7 +8,12 @@ import { Service } from '../../apps/server/src/service.ts'
 import { join } from 'node:path'
 
 const service = new Service()
-const http = createServer(serverFor(service, new Map([['test-user', localUser]]))).listen(0, '127.0.0.1')
+let launches = 0
+const http = createServer(
+  serverFor(service, new Map([['test-user', localUser]]), async () =>
+    ++launches === 1 ? 'started' : 'already_running',
+  ),
+).listen(0, '127.0.0.1')
 await once(http, 'listening')
 const addr = http.address()
 assert(addr && typeof addr === 'object')
@@ -29,9 +34,16 @@ async function shot(name: string) {
 try {
   await page.goto('http://127.0.0.1:' + addr.port)
   await visible('连接本地执行器')
+  assert(await page.getByRole('button', { name: '启动微信' }).isDisabled())
   await shot('start')
   await page.getByPlaceholder('输入本机连接密钥').fill('test-user')
   await click('连接本机')
+  await click('启动微信')
+  await visible('已启动微信，请在微信客户端中完成登录。')
+  assert.equal(service.worker, undefined)
+  await click('启动微信')
+  await visible('微信已在运行，请查看任务栏或系统托盘。')
+  assert.equal(launches, 2)
   await click('创建会话并发起登录')
   await visible('等待模拟扫码')
   await page.waitForFunction(() => document.querySelector('img')?.naturalWidth)

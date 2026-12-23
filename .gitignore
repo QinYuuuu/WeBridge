@@ -1,4 +1,5 @@
 node_modules/
 .webridge/
+/config.toml
 *.log
 coverage/
