@@ -49,6 +49,8 @@ func TestWorkerHTTP(t *testing.T) {
 	get("/health", "", 503)
 	get("/v1/wechat/status", "", 401)
 	get("/v1/wechat/frame?token=token", "Bearer wrong", 401)
+	get("/v1/wechat/control", "Bearer wrong", 401)
+	get("/v1/wechat/control", "Bearer token", 400)
 	require.Empty(t, source.calls)
 	get("/v1/wechat/frame", "Bearer token", 503)
 	source.ready = true
@@ -74,7 +76,7 @@ func TestWorkerHTTP(t *testing.T) {
 func TestMissingAPIKeyDisablesPreview(t *testing.T) {
 	source := &testSource{ready: true}
 	server := routes("", source)
-	for _, path := range []string{"/v1/wechat/status", "/v1/wechat/frame"} {
+	for _, path := range []string{"/v1/wechat/status", "/v1/wechat/frame", "/v1/wechat/control"} {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Header.Set("Authorization", "Bearer ")

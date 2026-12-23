@@ -10,15 +10,19 @@ import (
 	"webridge/apps/server/common/types"
 )
 
-// Bind each preview to a random page secret. Never put it in an image URL.
-func (h *InstanceHandler) Preview(w http.ResponseWriter, r *http.Request) {
+func localPreview(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.Host)
 	if err != nil {
 		host = r.Host
 	}
 	origin, site := r.Header.Get("Origin"), r.Header.Get("Sec-Fetch-Site")
-	if (host != "127.0.0.1" && host != "localhost") ||
-		(origin != "" && origin != "http://"+r.Host) || (site != "" && site != "same-origin") {
+	return (host == "127.0.0.1" || host == "localhost") &&
+		(origin == "" || origin == "http://"+r.Host) && (site == "" || site == "same-origin")
+}
+
+// Bind each preview to a random page secret. Never put it in an image URL.
+func (h *InstanceHandler) Preview(w http.ResponseWriter, r *http.Request) {
+	if !localPreview(r) {
 		httpbase.Respond(w, 0, nil, types.ErrNotFound)
 		return
 	}

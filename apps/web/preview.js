@@ -1,6 +1,10 @@
 const el = (id) => document.getElementById(id)
 const dialog = el('details')
 const toggle = el('toggle-preview')
+const controlButton = el('toggle-control')
+const desktop = el('desktop')
+const fullscreen = el('fullscreen')
+const viewer = desktop.closest('.viewer')
 const messages = {
   PREVIEW_DISABLED: '请在 config.toml 顶层设置 WEBRIDGE_API_KEY，重启控制中心后再启动新实例。',
   INSTANCE_NOT_RUNNING: '实例尚未就绪，请等待启动完成。',
@@ -12,6 +16,8 @@ const messages = {
   CAPTURE_BUSY: '窗口正在采集，请稍候。',
   RESOURCE_NOT_FOUND: '预览已失效，请重新开启。',
   CONNECTION: '控制中心连接中断。',
+  INSTANCE_BUSY: '已有页面接管此实例，请先在原页面退出接管。',
+  CONTROL_UNAVAILABLE: '无法接管，请检查 Worker 镜像是否已更新并包含 TigerVNC。',
 }
 const loginLabels = {
   LOGGED_OUT: '未登录',
@@ -48,6 +54,7 @@ export function openDetails(item, labels, faults) {
   let closed = false
   let detailTimer
   let active
+  let control
   let objectURL
   let ready = false
   let login
@@ -75,6 +82,9 @@ export function openDetails(item, labels, faults) {
   }
 
   function stop(note = privacy) {
+    disconnectControl()
+    controlButton.hidden = true
+    el('control-error').hidden = true
     if (active) {
       clearTimeout(active.timer)
       clearTimeout(active.expiry)
@@ -136,20 +146,21 @@ export function openDetails(item, labels, faults) {
   }
 
   async function frame(session) {
+    const controller = session.controller
     let nextURL
     let delay = 850
     try {
-      const signal = AbortSignal.any([session.controller.signal, AbortSignal.timeout(9000)])
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(9000)])
       const response = await request(session.path + '/frame', { headers, signal })
       if (response.headers.get('Content-Type') !== 'image/png') throw new Error('WORKER_INVALID_RESPONSE')
       const blob = await response.blob()
-      if (active !== session) return
+      if (active !== session || controller.signal.aborted) return
       nextURL = URL.createObjectURL(blob)
       const image = new Image()
       image.alt = '当前实例的微信窗口'
       image.src = nextURL
       await image.decode()
-      if (active !== session) return
+      if (active !== session || controller.signal.aborted) return
       el('placeholder').hidden = true
       el('image').replaceChildren(image)
       if (objectURL) URL.revokeObjectURL(objectURL)
@@ -163,7 +174,7 @@ export function openDetails(item, labels, faults) {
       showLogin()
       text('preview-state', session.qr ? '请用手机微信扫码' : '实时预览 · 以微信画面为准')
     } catch (error) {
-      if (active !== session) return
+      if (active !== session || controller.signal.aborted) return
       const code = error.message
       session.qr = false
       clearImage()
@@ -179,6 +190,99 @@ export function openDetails(item, labels, faults) {
       if (nextURL) URL.revokeObjectURL(nextURL)
     }
     session.timer = setTimeout(() => frame(session), delay)
+  }
+
+  function disconnectControl() {
+    if (!control) return
+    const previous = control
+    control = undefined
+    clearTimeout(previous.timeout)
+    previous.rfb?.disconnect()
+    previous.socket?.close()
+    desktop.replaceChildren()
+    desktop.hidden = true
+    fullscreen.hidden = true
+    if (document.fullscreenElement === viewer) document.exitFullscreen().catch(() => {})
+    text('toggle-control', '接管操作')
+  }
+
+  function resumePreview(error) {
+    disconnectControl()
+    text('stage-title', '微信窗口预览')
+    text('stage-note', privacy)
+    if (error) {
+      text('control-error', error)
+      el('control-error').hidden = false
+    }
+    text('preview-state', '正在恢复只读预览…')
+    active.controller = new AbortController()
+    frame(active)
+  }
+
+  fullscreen.onclick = async () => {
+    try {
+      if (document.fullscreenElement === viewer) await document.exitFullscreen()
+      else await viewer.requestFullscreen()
+    } catch {
+      text('control-error', '浏览器无法切换全屏，请检查全屏权限。')
+      el('control-error').hidden = false
+    }
+  }
+  viewer.onfullscreenchange = () => {
+    text('fullscreen', document.fullscreenElement === viewer ? '退出全屏' : '全屏')
+    control?.rfb?.focus()
+  }
+
+  controlButton.onclick = async () => {
+    if (control) return resumePreview()
+    if (!active?.path) return
+    clearTimeout(active.timer)
+    active.controller.abort()
+    active.qr = false
+    clearImage()
+    el('control-error').hidden = true
+    text('stage-title', '正在连接虚拟桌面')
+    text('stage-note', '接管后，鼠标和键盘将直接操作当前实例。')
+    text('preview-state', '正在接管…')
+    text('toggle-control', '取消接管')
+    const session = {}
+    control = session
+    function failed(reason) {
+      if (control !== session) return
+      resumePreview(
+        messages[reason] || (session.connected ? '接管连接已断开。' : messages.CONTROL_UNAVAILABLE),
+      )
+    }
+    session.timeout = setTimeout(failed, 12000)
+    try {
+      const { default: RFB } = await import('./vendor/novnc.js')
+      if (control !== session) return
+      const socket = new WebSocket('ws://' + location.host + active.path + '/control')
+      session.socket = socket
+      socket.addEventListener('open', () => {
+        if (control === session) socket.send(headers['X-Preview-Token'])
+      })
+      socket.addEventListener('close', (event) => failed(event.reason))
+      const mount = document.createElement('div')
+      desktop.replaceChildren(mount)
+      desktop.hidden = false
+      el('placeholder').hidden = true
+      const rfb = new RFB(mount, socket)
+      session.rfb = rfb
+      rfb.scaleViewport = true
+      rfb.addEventListener('connect', () => {
+        if (control !== session) return
+        session.connected = true
+        clearTimeout(session.timeout)
+        text('preview-state', '正在操作 · 实例虚拟桌面')
+        text('toggle-control', '退出接管')
+        fullscreen.hidden = !document.fullscreenEnabled
+        rfb.focus()
+      })
+      rfb.addEventListener('disconnect', () => failed())
+    } catch {
+      failed()
+    }
   }
 
   toggle.onclick = async () => {
@@ -203,6 +307,7 @@ export function openDetails(item, labels, faults) {
         () => stop(messages.RESOURCE_NOT_FOUND),
         Date.parse(preview.expires_at) - Date.now(),
       )
+      controlButton.hidden = false
       frame(session)
     } catch (error) {
       if (active === session) stop(messages[error.message] || messages.CONNECTION)

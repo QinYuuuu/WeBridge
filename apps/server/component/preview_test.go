@@ -99,7 +99,7 @@ func TestPreviewRead(t *testing.T) {
 			if scenario != "window switching" {
 				f.runtime.EXPECT().Inspect(mock.Anything, spec).Return(state, nil).Once()
 				if scenario != "port changed" {
-					f.instances.EXPECT().FindByPublicID(ctx, "a").Return(&current, nil).Once()
+					f.instances.EXPECT().FindByPublicID(mock.Anything, "a").Return(&current, nil).Once()
 				}
 			}
 			got, err := f.PreviewFrame(ctx, "a", p.ID, "page")

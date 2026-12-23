@@ -80,6 +80,7 @@
         <div class="viewer">
           <div class="stage">
             <div id="image"></div>
+            <div id="desktop" hidden aria-label="微信实例虚拟桌面"></div>
             <div id="placeholder">
               <svg viewBox="0 0 64 64" width="52" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" aria-hidden="true">
                 <rect x="6" y="6" width="20" height="20" rx="3"/><rect x="38" y="6" width="20" height="20" rx="3"/><rect x="6" y="38" width="20" height="20" rx="3"/>
@@ -91,8 +92,13 @@
           </div>
           <div class="viewer-bar">
             <span id="preview-state" role="status">未开启预览</span>
-            <button id="toggle-preview" class="primary" disabled>开启预览</button>
+            <div class="actions">
+              <button id="fullscreen" hidden>全屏</button>
+              <button id="toggle-control" class="primary" hidden>接管操作</button>
+              <button id="toggle-preview" class="primary" disabled>开启预览</button>
+            </div>
           </div>
+          <p class="fault" id="control-error" role="alert" hidden></p>
         </div>
         <aside>
           <h3>实例详情</h3>
@@ -115,7 +121,7 @@
               <label><input type="checkbox" id="checked-account" /> 我已核对主窗口中的账号</label>
               <p>仅在本次预览中标记，不会授予操作权限。</p>
             </div>
-            <p>预览为只读。关闭预览不会退出微信。</p>
+            <p>默认只读。接管后会显示实例的整个虚拟桌面，鼠标和键盘会直接操作微信。退出接管后恢复只读。</p>
           </div>
         </aside>
       </div>

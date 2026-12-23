@@ -28,6 +28,7 @@ type source interface {
 func routes(apiKey string, client source) http.Handler {
 	var capturing atomic.Bool
 	mux := http.NewServeMux()
+	mux.Handle("GET /v1/wechat/control", controlHandler(startVNC))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		if !client.healthy() {
 			http.Error(w, "UNAVAILABLE", http.StatusServiceUnavailable)

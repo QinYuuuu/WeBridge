@@ -10,12 +10,17 @@ FROM ${BASE}
 # The upstream package only declares its font dependency.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl dbus-daemon fonts-noto-cjk tini \
-        xauth x11-utils xvfb \
+        xauth x11-utils xvfb libxdamage1 libxrandr2 libjpeg62-turbo \
         libasound2 libatomic1 libegl1 libgbm1 libgl1 libgtk-3-0 libnss3 \
         libpulse0 libsecret-1-0 libxkbcommon-x11-0 libxss1 libxtst6 \
         libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
         libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 \
-    && rm -rf /var/lib/apt/lists/*
+    && cd /tmp && apt-get download tigervnc-scraping-server \
+    && dpkg-deb -x tigervnc-scraping-server_*.deb /tmp/tiger \
+    && install -m 755 tiger/usr/bin/X0tigervnc /usr/bin/X0tigervnc \
+    && install -D -m 644 tiger/usr/share/doc/tigervnc-scraping-server/copyright /usr/share/doc/tigervnc-scraping-server/copyright \
+    && X0tigervnc -version \
+    && rm -rf /tmp/tiger /tmp/tigervnc-scraping-server_*.deb /var/lib/apt/lists/*
 
 # WeChat 4.1.13.29 for Linux x86_64. Tencent updates the file at this URL.
 ARG WECHAT_SHA256=d5b21c6e21186a58b2c2fd41712a4ef90f9452735931a6b8500e85c5b0913b0b
