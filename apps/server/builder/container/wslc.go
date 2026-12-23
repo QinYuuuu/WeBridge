@@ -93,6 +93,15 @@ func parseInspect(data, id string, spec Spec) (State, error) {
 }
 
 func (w *wslc) Start(ctx context.Context, spec Spec) error {
+	state, err := w.Inspect(ctx, spec)
+	if err != nil || state.Running {
+		return err
+	}
+	if state.Exists {
+		id, _, _ := strings.Cut(state.BootID, "@")
+		_, err := runWSLC(ctx, "start", id)
+		return err
+	}
 	data, err := runWSLC(ctx, "image", "inspect", workerImage)
 	var images []containerInfo
 	if err != nil || json.Unmarshal([]byte(data), &images) != nil || len(images) != 1 ||
@@ -114,18 +123,33 @@ func (w *wslc) Start(ctx context.Context, spec Spec) error {
 	return cmd.Run()
 }
 
-// Remove only the inspected container.
 func (w *wslc) Stop(ctx context.Context, spec Spec) error {
+	return w.stop(ctx, spec, false)
+}
+
+func (w *wslc) Remove(ctx context.Context, spec Spec) error {
+	return w.stop(ctx, spec, true)
+}
+
+// Use the verified ID throughout so removal cannot target a replacement by name.
+func (w *wslc) stop(ctx context.Context, spec Spec, remove bool) error {
 	state, err := w.Inspect(ctx, spec)
 	if err != nil || !state.Exists {
 		return err
 	}
 	id, _, _ := strings.Cut(state.BootID, "@")
 	if state.Running {
-		if _, err = runWSLC(ctx, "stop", "--time", "5", id); err != nil {
-			return err
+		if !remove {
+			// Older images leave Xvfb's PID lock behind on SIGTERM. The next
+			// Xvfb reuses that PID and refuses to start on display :99.
+			if _, err := runWSLC(ctx, "exec", id, "rm", "-f", "/tmp/.X99-lock"); err != nil {
+				return err
+			}
 		}
+		_, err = runWSLC(ctx, "stop", "--time", "5", id)
 	}
-	_, err = runWSLC(ctx, "rm", id)
+	if remove && err == nil {
+		_, err = runWSLC(ctx, "rm", id)
+	}
 	return err
 }

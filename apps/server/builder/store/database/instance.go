@@ -35,6 +35,9 @@ type instanceStoreImpl struct {
 	db *DB
 }
 
+// Keep deleted rows for operation history and idempotency only.
+const notDeleted = "state <> 'DELETED'"
+
 func NewInstanceStore() InstanceStore {
 	return NewInstanceStoreWithDB(defaultDB)
 }
@@ -54,7 +57,7 @@ func (s *instanceStoreImpl) Create(ctx context.Context, instance *Instance) (*In
 		if err := s.db.Core.NewSelect().Model(&existing).Where("create_key = ?", instance.CreateKey).Scan(ctx); err != nil {
 			return nil, err
 		}
-		if existing.Name != instance.Name {
+		if existing.State == "DELETED" || existing.Name != instance.Name {
 			return nil, types.ErrConflict
 		}
 		return &existing, nil
@@ -67,7 +70,7 @@ func (s *instanceStoreImpl) Create(ctx context.Context, instance *Instance) (*In
 
 func (s *instanceStoreImpl) FindByPublicID(ctx context.Context, publicID string) (*Instance, error) {
 	var instance Instance
-	if err := s.db.Core.NewSelect().Model(&instance).Where("public_id = ?", publicID).Scan(ctx); err != nil {
+	if err := s.db.Core.NewSelect().Model(&instance).Where(notDeleted).Where("public_id = ?", publicID).Scan(ctx); err != nil {
 		return nil, translate(err)
 	}
 	return &instance, nil
@@ -75,7 +78,7 @@ func (s *instanceStoreImpl) FindByPublicID(ctx context.Context, publicID string)
 
 func (s *instanceStoreImpl) FindByID(ctx context.Context, id int64) (*Instance, error) {
 	var instance Instance
-	if err := s.db.Core.NewSelect().Model(&instance).Where("id = ?", id).Scan(ctx); err != nil {
+	if err := s.db.Core.NewSelect().Model(&instance).Where(notDeleted).Where("id = ?", id).Scan(ctx); err != nil {
 		return nil, translate(err)
 	}
 	return &instance, nil
@@ -83,7 +86,7 @@ func (s *instanceStoreImpl) FindByID(ctx context.Context, id int64) (*Instance, 
 
 func (s *instanceStoreImpl) List(ctx context.Context) ([]Instance, error) {
 	instances := []Instance{}
-	err := s.db.Core.NewSelect().Model(&instances).Order("id DESC").Scan(ctx)
+	err := s.db.Core.NewSelect().Model(&instances).Where(notDeleted).Order("id DESC").Scan(ctx)
 	return instances, err
 }
 
@@ -94,7 +97,7 @@ func (s *instanceStoreImpl) Finish(ctx context.Context, instance *Instance, stat
 			Set("state = ?", instance.State).Set("boot = ?", instance.Boot).
 			Set("generation = ?", instance.Generation).Set("last_error = ?", instance.LastError).
 			Set("pending = ''").Set("updated_at = ?", t).
-			WherePK().Where("pending = ?", instance.Pending).Exec(ctx)
+			WherePK().Where(notDeleted).Where("pending = ?", instance.Pending).Exec(ctx)
 		if err != nil {
 			return err
 		}

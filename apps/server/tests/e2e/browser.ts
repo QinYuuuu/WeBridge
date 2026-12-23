@@ -166,9 +166,26 @@ try {
       await check('detail-' + width)
     }
     await click('关闭详情')
+    const remove = entry.getByRole('button', { name: '删除' })
+    let question = ''
+    page.once('dialog', (dialog) => {
+      question = dialog.message()
+      return dialog.dismiss()
+    })
+    await remove.click()
+    assert(question.includes(name) && question.includes('无法撤销'))
+    assert(await entry.getByText('运行中').isVisible())
+    if (width === 1280) {
+      page.once('dialog', (dialog) => dialog.accept())
+      await entry.getByRole('button', { name: '停止' }).click()
+      await entry.getByText('已停止').waitFor()
+    }
     page.once('dialog', (dialog) => dialog.accept())
-    await entry.getByRole('button', { name: '停止' }).click()
-    await entry.getByText('已停止').waitFor()
+    await remove.click()
+    await page.getByText('还没有实例').waitFor()
+    await page.reload()
+    await page.getByText('还没有实例').waitFor()
+    assert.equal(await entry.count(), 0)
   }
   assert.deepEqual(errors, [])
   console.log('Instance console passed (desktop and mobile)')

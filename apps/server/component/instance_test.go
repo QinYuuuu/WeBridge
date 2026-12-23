@@ -62,6 +62,7 @@ func TestSubmit(t *testing.T) {
 	for _, tc := range []struct{ kind, desired, state, result string }{
 		{"start", "RUNNING", "STARTING", "QUEUED"},
 		{"stop", "STOPPED", "STOPPING", "SUCCEEDED"},
+		{"delete", "STOPPED", "DELETING", "QUEUED"},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			f := newFixture(t)
@@ -99,6 +100,29 @@ func TestRecoverRunningContainer(t *testing.T) {
 		require.Equal(t, []int{1, 1, 2}[n], i.Generation)
 		i.Pending = ""
 	}
+}
+
+func TestStopAndResumeContainer(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	spec := container.Spec{InstanceID: "a"}
+	item := types.Instance{ID: "a", Desired: "STOPPED"}
+	running := container.State{Exists: true, Running: true, Ready: true, BootID: "id@first"}
+	stopped := container.State{Exists: true, BootID: "id@first"}
+	f.runtime.EXPECT().Inspect(ctx, spec).Return(running, nil).Once()
+	f.runtime.EXPECT().Stop(ctx, spec).Return(nil).Once()
+	require.Equal(t, types.Observation{State: "STOPPED"}, f.syncContainer(ctx, item, true))
+
+	// Neither inspection nor startup recovery should remove a stopped container.
+	f.runtime.EXPECT().Inspect(ctx, spec).Return(stopped, nil).Times(3)
+	for _, apply := range []bool{false, true} {
+		require.Equal(t, types.Observation{State: "STOPPED"}, f.syncContainer(ctx, item, apply))
+	}
+	item.Desired = "RUNNING"
+	running.BootID = "id@second"
+	f.runtime.EXPECT().Start(ctx, spec).Return(nil).Once()
+	f.runtime.EXPECT().Inspect(ctx, spec).Return(running, nil).Once()
+	require.Equal(t, types.Observation{State: "RUNNING", Boot: "id@second"}, f.syncContainer(ctx, item, true))
 }
 
 func TestFailedAndUnconfirmedStarts(t *testing.T) {

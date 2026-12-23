@@ -8,11 +8,13 @@ const labels = {
   STARTING: '启动中',
   RUNNING: '运行中',
   STOPPING: '停止中',
+  DELETING: '删除中',
   ERROR: '异常',
   UNKNOWN: '状态未知',
 }
 const faults = {
   INSTANCE_BUSY: '实例正在执行其他操作，请稍后再试。',
+  RESOURCE_NOT_FOUND: '实例不存在或已被删除，请刷新列表。',
   RUNTIME_UNAVAILABLE: '请检查容器运行环境。',
   IMAGE_UNAVAILABLE: '请先导入本地微信基础镜像，再点击「构建 Worker 镜像」。',
   DISPLAY_UNAVAILABLE: '无法连接虚拟显示。',
@@ -22,12 +24,12 @@ const faults = {
   WORKER_STILL_PRESENT: '容器尚未停止，请重新检查。',
 }
 
-async function request(path, body) {
+async function request(path, body, method = body ? 'POST' : 'GET') {
   const response = await fetch(
     '/v1/' + path,
-    body
+    method !== 'GET'
       ? {
-          method: 'POST',
+          method,
           headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
           body: JSON.stringify(body),
         }
@@ -59,18 +61,25 @@ function row(item) {
   const status = element('span', labels[item.state], 'state ' + item.state)
   const actions = element('div', '', 'actions')
   const view = element('button', item.state === 'RUNNING' ? '详情与登录' : '详情')
+  view.disabled = item.state === 'DELETING'
   view.onclick = () => openDetails(item, labels, faults)
   actions.append(view)
   const choices = item.last_error ? ['stop', 'start'] : [item.desired_state === 'STOPPED' ? 'start' : 'stop']
-  for (const kind of choices) {
-    const button = element('button', kind === 'start' ? '启动' : '停止', kind === 'start' ? 'start' : '')
+  for (const kind of [...choices, 'delete']) {
+    const button = element('button', { start: '启动', stop: '停止', delete: '删除' }[kind], kind)
     button.disabled = !!item.pending_operation_id
     button.onclick = async () => {
-      if (kind === 'stop' && !confirm('停止后会删除容器内的全部微信数据，再次启动需要重新登录。确定停止吗？')) return
+      if (kind === 'stop' && !confirm('停止会关闭预览和接管，保留容器及其中的微信数据。确定停止吗？')) return
+      if (kind === 'delete') {
+        const target = `「${item.name || '未命名实例'}」\n${item.instance_id}`
+        if (!confirm(`确定删除以下实例吗？\n${target}\n\n将移除实例及其容器，清空容器内的微信数据，无法撤销。`)) return
+      }
       for (const action of actions.children) action.disabled = true
       byId('error').hidden = true
       try {
-        await request('instances/' + item.instance_id + '/' + kind, {})
+        const path = 'instances/' + item.instance_id
+        if (kind === 'delete') await request(path, undefined, 'DELETE')
+        else await request(path + '/' + kind, {})
       } catch (error) {
         showError(error)
       }
@@ -151,7 +160,9 @@ async function refresh(force = false) {
     }
     byId('runtime').textContent = { mock: '模拟环境', docker: 'Docker', wslc: 'WSLC · Linux 微信' }[runtime] ?? runtime
     byId('description').textContent =
-      runtime === 'mock' ? '当前仅模拟实例启停，不会启动微信。' : '启动后，在「详情与登录」中扫码。停止实例会清除容器内的微信数据。'
+      runtime === 'mock'
+        ? '当前为模拟环境，不会启动微信。'
+        : '启动后，在「详情与登录」中扫码。停止会保留容器和微信数据，删除会清空数据并移除实例。'
     byId('add').disabled = false
     byId('count').textContent =
       '全部实例 · ' + items.length + '　运行中 · ' + items.filter((i) => i.state === 'RUNNING').length

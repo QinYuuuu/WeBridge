@@ -2,6 +2,7 @@ package component
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
 	"strings"
@@ -160,6 +161,8 @@ func (c *instanceComponentImpl) Submit(ctx context.Context, id, kind, key string
 		desired, state = "RUNNING", "STARTING"
 	case "stop":
 		desired, state = "STOPPED", "STOPPING"
+	case "delete":
+		desired, state = "STOPPED", "DELETING"
 	default:
 		return types.Operation{}, types.ErrInvalid
 	}
@@ -170,7 +173,7 @@ func (c *instanceComponentImpl) Submit(ctx context.Context, id, kind, key string
 		return types.Operation{}, err
 	}
 	if op.Status == "QUEUED" {
-		if kind == "stop" {
+		if kind == "stop" || kind == "delete" {
 			c.previews.purge(id)
 		}
 		select {
@@ -248,14 +251,18 @@ func (c *instanceComponentImpl) Run(ctx context.Context) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
+				defer func() { done <- id }()
 				i, err := c.instances.FindByID(ctx, id)
+				if errors.Is(err, types.ErrNotFound) {
+					// A previous pass already deleted this instance.
+					return
+				}
 				if err == nil {
 					err = c.reconcile(ctx, i, recovering)
 				}
 				if err != nil {
 					log.Printf("reconcile %d: %v", id, err)
 				}
-				done <- id
 			}()
 		}
 		select {

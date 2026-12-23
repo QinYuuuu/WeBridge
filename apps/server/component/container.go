@@ -25,23 +25,28 @@ func newRuntime(mode, workerAPIKey string) (container.Runtime, error) {
 // may change the environment after checking its current state.
 func (c *instanceComponentImpl) syncContainer(ctx context.Context, i types.Instance, apply bool) types.Observation {
 	spec := container.Spec{InstanceID: i.ID}
+	if apply && i.Pending != "" && i.State == "DELETING" {
+		if err := c.runtime.Remove(ctx, spec); err != nil {
+			return runtimeFailure(i, err)
+		}
+		return types.Observation{State: "DELETED"}
+	}
 	state, err := c.runtime.Inspect(ctx, spec)
 	if err != nil {
 		return runtimeFailure(i, err)
 	}
-	if apply && state.Exists && (i.Desired == "STOPPED" || !state.Running) {
-		if err = c.runtime.Stop(ctx, spec); err != nil {
-			return runtimeFailure(i, err)
-		}
-		state = container.State{}
-	}
 	if i.Desired == "STOPPED" {
-		if state.Exists {
-			return types.Observation{State: "ERROR", Fault: "WORKER_STILL_PRESENT"}
+		if state.Running {
+			if !apply {
+				return types.Observation{State: "ERROR", Fault: "WORKER_STILL_PRESENT"}
+			}
+			if err := c.runtime.Stop(ctx, spec); err != nil {
+				return runtimeFailure(i, err)
+			}
 		}
 		return types.Observation{State: "STOPPED"}
 	}
-	if !state.Exists && apply {
+	if !state.Running && apply {
 		if err = c.runtime.Start(ctx, spec); err != nil {
 			return runtimeFailure(i, err)
 		}

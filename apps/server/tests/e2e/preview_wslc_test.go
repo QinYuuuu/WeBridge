@@ -33,7 +33,10 @@ func TestWSLCPreview(t *testing.T) {
 		require.NoError(t, err)
 		rt := container.NewWSLC(cfg.WorkerAPIKey)
 		for _, item := range items {
-			require.NoError(t, rt.Stop(ctx, container.Spec{InstanceID: item.ID}))
+			require.NoError(t, rt.Remove(ctx, container.Spec{InstanceID: item.ID}))
+		}
+		if !t.Failed() {
+			require.Empty(t, items, "deleted instances must stay hidden after reopening the database")
 		}
 	})
 	runBrowser(t, c, "wslc")

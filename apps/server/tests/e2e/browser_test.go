@@ -22,10 +22,11 @@ import (
 
 func TestInstanceConsole(t *testing.T) {
 	runtime := mockcontainer.NewMockRuntime(t)
-	// The desktop and mobile scenarios each start and stop one instance.
+	// Desktop stops before deleting. Mobile deletes a running instance.
 	var running atomic.Bool
 	runtime.EXPECT().Start(mock.Anything, mock.Anything).Run(func(context.Context, container.Spec) { running.Store(true) }).Return(nil).Twice()
-	runtime.EXPECT().Stop(mock.Anything, mock.Anything).Run(func(context.Context, container.Spec) { running.Store(false) }).Return(nil).Twice()
+	runtime.EXPECT().Stop(mock.Anything, mock.Anything).Run(func(context.Context, container.Spec) { running.Store(false) }).Return(nil).Once()
+	runtime.EXPECT().Remove(mock.Anything, mock.Anything).Run(func(context.Context, container.Spec) { running.Store(false) }).Return(nil).Twice()
 	runtime.EXPECT().Inspect(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, s container.Spec) (container.State, error) {
 		if running.Load() {
 			return container.State{Exists: true, Running: true, Ready: true, BootID: s.InstanceID}, nil

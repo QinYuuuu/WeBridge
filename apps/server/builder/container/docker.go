@@ -23,3 +23,7 @@ func (*docker) Start(context.Context, Spec) error {
 func (*docker) Stop(context.Context, Spec) error {
 	return errors.ErrUnsupported
 }
+
+func (*docker) Remove(context.Context, Spec) error {
+	return errors.ErrUnsupported
+}

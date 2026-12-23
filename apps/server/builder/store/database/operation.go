@@ -62,6 +62,9 @@ func (s *operationStoreImpl) Enqueue(ctx context.Context, instancePublicID strin
 		if err := tx.Core.NewSelect().Model(&instance).Where("public_id = ?", instancePublicID).Scan(ctx); err != nil {
 			return translate(err)
 		}
+		if instance.State == "DELETED" && op.Kind != "delete" {
+			return types.ErrNotFound
+		}
 
 		// A retry must return the original operation even when the instance is busy.
 		var existing Operation
@@ -77,6 +80,9 @@ func (s *operationStoreImpl) Enqueue(ctx context.Context, instancePublicID strin
 			return err
 		}
 
+		if instance.State == "DELETED" {
+			return types.ErrNotFound
+		}
 		if instance.Pending != "" {
 			return types.ErrBusy
 		}
