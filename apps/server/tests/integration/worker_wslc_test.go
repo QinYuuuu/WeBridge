@@ -96,6 +96,7 @@ func TestWSLCWorker(t *testing.T) {
 			status, err := client.Status(ctx)
 			require.NoError(check, err)
 			require.True(check, status.WindowReady)
+			require.Equal(check, "LOGGED_OUT", status.LoginState)
 			frame, err := c.PreviewFrame(ctx, instance.ID, preview.ID, token)
 			require.NoError(check, err)
 			require.True(check, frame.LoginQR, "expected a fresh login QR")
