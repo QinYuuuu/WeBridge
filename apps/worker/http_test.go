@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image"
 	"image/color"
 	"image/png"
 	"net/http"
@@ -22,12 +23,14 @@ func (s *testSource) observe(capture bool) (status, []byte) {
 	if !s.ready {
 		return result, nil
 	}
-	result.Window = &window{id: 123, Width: 2, Height: 1}
+	result.Window = &window{Width: 2, Height: 1}
 	result.WindowReady = true
 	if !capture {
 		return result, nil
 	}
-	return result, encodePNG(2, 1, []byte{1, 2, 3, 0, 10, 20, 30, 0})
+	canvas := image.NewRGBA(image.Rect(0, 0, 2, 1))
+	drawWindow(canvas, canvas.Bounds(), 24, []byte{1, 2, 3, 0, 10, 20, 30, 0})
+	return result, encodePNG(canvas)
 }
 
 func TestWorkerHTTP(t *testing.T) {
@@ -60,7 +63,6 @@ func TestWorkerHTTP(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, color.RGBA{R: 3, G: 2, B: 1, A: 255}, img.At(0, 0))
 	require.Equal(t, color.RGBA{R: 30, G: 20, B: 10, A: 255}, img.At(1, 0))
-	require.Nil(t, encodePNG(2, 1, []byte{1, 2, 3}))
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/v1/wechat/frame", nil)

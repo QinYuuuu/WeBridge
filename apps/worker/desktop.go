@@ -2,7 +2,11 @@ package main
 
 import (
 	"fmt"
+	"image"
 	"os"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/res"
@@ -39,29 +43,42 @@ func (d desktop) observe(capture bool) (status, []byte) {
 	if _, err := res.QueryVersion(conn, 1, 2).Reply(); err != nil {
 		return s, nil
 	}
-	s.Window = d.findWindow(conn)
-	s.WindowReady = s.Window != nil
-	if !capture || !s.WindowReady {
+	layers := d.windows(conn)
+	bounds := previewBounds(layers)
+	if bounds.Empty() {
 		return s, nil
 	}
-	frame := capturePNG(conn, *s.Window)
-	// A login transition can replace or resize the window during capture.
-	if next := d.findWindow(conn); next == nil || *next != *s.Window || !d.running() {
+	s.Window = &window{Width: uint16(bounds.Dx()), Height: uint16(bounds.Dy())}
+	s.WindowReady = true
+	if !capture {
+		return s, nil
+	}
+	frame := capturePNG(conn, layers, bounds)
+	// Discard a frame if any window changed ownership, geometry or stacking order.
+	if !slices.Equal(layers, d.windows(conn)) || !d.running() {
 		s.Window, s.WindowReady = nil, false
 		return s, nil
 	}
 	return s, frame
 }
 
-// Xvfb runs without a window manager. Only consider viewable root children
-// and ask X-Resource for the owning connection's PID, not a window title.
-func (d desktop) findWindow(conn *xgb.Conn) *window {
-	root := xproto.Setup(conn).DefaultScreen(conn).Root
-	tree, err := xproto.QueryTree(conn, root).Reply()
+type layer struct {
+	id     xproto.Window
+	pid    int
+	rect   image.Rectangle
+	border uint16
+}
+
+// QueryTree lists root children from bottom to top. Xvfb has no window
+// manager, so each top-level client window is a direct root child.
+func (d desktop) windows(conn *xgb.Conn) []layer {
+	screen := xproto.Setup(conn).DefaultScreen(conn)
+	display := image.Rect(0, 0, int(screen.WidthInPixels), int(screen.HeightInPixels))
+	tree, err := xproto.QueryTree(conn, screen.Root).Reply()
 	if err != nil {
 		return nil
 	}
-	var target *window
+	var layers []layer
 	for _, id := range tree.Children {
 		attr, err := xproto.GetWindowAttributes(conn, id).Reply()
 		if err != nil {
@@ -70,24 +87,63 @@ func (d desktop) findWindow(conn *xgb.Conn) *window {
 		if attr.MapState != xproto.MapStateViewable || attr.Class != xproto.WindowClassInputOutput {
 			continue
 		}
-		class, err := xproto.GetProperty(conn, false, id, xproto.AtomWmClass, xproto.AtomString, 0, 64).Reply()
+		specs := []res.ClientIdSpec{{Client: uint32(id), Mask: res.ClientIdMaskLocalClientPID}}
+		owner, err := res.QueryClientIds(conn, 1, specs).Reply()
+		if err != nil || len(owner.Ids) != 1 || len(owner.Ids[0].Value) != 1 {
+			return nil
+		}
+		pid := int(owner.Ids[0].Value[0])
+		if !d.owns(pid, processInfo) {
+			continue
+		}
+		geo, err := xproto.GetGeometry(conn, xproto.Drawable(id)).Reply()
 		if err != nil {
 			return nil
 		}
-		if string(class.Value) != "wechat\x00wechat\x00" {
-			continue
+		x, y := int(geo.X)+int(geo.BorderWidth), int(geo.Y)+int(geo.BorderWidth)
+		rect := image.Rect(x, y, x+int(geo.Width), y+int(geo.Height))
+		if rect.Overlaps(display) {
+			layers = append(layers, layer{id: id, pid: pid, rect: rect, border: geo.BorderWidth})
 		}
-		specs := []res.ClientIdSpec{{Client: uint32(id), Mask: res.ClientIdMaskLocalClientPID}}
-		owner, err := res.QueryClientIds(conn, 1, specs).Reply()
-		if err != nil || len(owner.Ids) != 1 || len(owner.Ids[0].Value) != 1 ||
-			owner.Ids[0].Value[0] != uint32(d.pid) {
-			return nil
-		}
-		geo, err := xproto.GetGeometry(conn, xproto.Drawable(id)).Reply()
-		if err != nil || target != nil {
-			return nil
-		}
-		target = &window{id: uint32(id), Width: geo.Width, Height: geo.Height}
 	}
-	return target
+	return layers
+}
+
+const appExPath = "/opt/wechat/RadiumWMPF/runtime/WeChatAppEx"
+
+// Mini programs and browser windows may use their own X connection and
+// WM_CLASS. Require both a bundled executable and a chain to this client.
+func (d desktop) owns(pid int, lookup func(int) (string, int)) bool {
+	for depth := 0; pid > 1 && depth < 16; depth++ {
+		if pid == d.pid {
+			return true
+		}
+		path, parent := lookup(pid)
+		switch path {
+		case appExPath, wechatPath, "/opt/wechat/wxutility":
+			pid = parent
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+func processInfo(pid int) (string, int) {
+	base := fmt.Sprintf("/proc/%d/", pid)
+	path, err := os.Readlink(base + "exe")
+	if err != nil {
+		return "", 0
+	}
+	data, err := os.ReadFile(base + "status")
+	if err != nil {
+		return "", 0
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if value, ok := strings.CutPrefix(line, "PPid:"); ok {
+			parent, _ := strconv.Atoi(strings.TrimSpace(value))
+			return path, parent
+		}
+	}
+	return "", 0
 }

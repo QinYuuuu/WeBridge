@@ -36,7 +36,7 @@ Use a single server process per SQLite file. When `db_path` is empty, WSLC uses 
 
 The control center reads `WEBRIDGE_API_KEY` exclusively from `config.toml` and ignores the host environment variable. WSLC passes this shared key to new containers and maps port `18080` to a random port on `127.0.0.1`. Find the port with `wslc container ls`. Existing containers retain their original settings. Without a key, WSLC publishes no port and only the internal health check is available.
 
-`GET /health` checks X11 and the WeChat process. Send `Authorization: Bearer <API_KEY>` for `GET /v1/wechat/status` (JSON) and `GET /v1/wechat/frame` (PNG). The worker captures only a single verified WeChat window. A frame may contain a sign-in code or private conversations. Keep it in memory. This key protects only the worker endpoints. The control center still has no authentication.
+`GET /health` checks X11 and the WeChat process. Send `Authorization: Bearer <API_KEY>` for `GET /v1/wechat/status` (JSON) and `GET /v1/wechat/frame` (PNG). The worker composites verified WeChat windows, including pop-ups and supported WeChatAppEx windows, in stacking order. The preview remains read-only. A frame may contain a sign-in code or private conversations. Keep it in memory. This key protects only the worker endpoints. The control center still has no authentication.
 
 The [server client](apps/server/builder/worker/client.go) discovers the current WSLC loopback port when reading a running instance with a configured key. `GET /v1/instances/{id}` includes a live `wechat` object or a separate `worker_error`. List requests skip Worker calls. Keep the same key when restarting the server with running containers.
 
