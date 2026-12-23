@@ -9,7 +9,7 @@ WeBridge 用一个控制中心管理多个微信实例。**每个运行中的实
 | 范围 | 当前仓库 | 下一阶段 |
 | --- | --- | --- |
 | 服务 | [Go 控制中心](../apps/server/main.go) 监听 `127.0.0.1`，通过 SQLite 持久化实例和操作 | 接入 Worker 心跳和能力报告 |
-| Web | [实例控制台](../apps/web/) 支持创建、查看、启停、详情和限时预览 | 验证扫码及手机确认后的窗口切换 |
+| Web | [实例控制台](../apps/server/web/) 支持创建、查看、启停、详情和限时预览 | 验证扫码及手机确认后的窗口切换 |
 | 执行环境 | [WSLC 后端](../apps/server/builder/container/wslc.go)启动[预装微信和 Go Worker 的容器](../apps/worker/Dockerfile)，微信数据随容器删除 | 验证重建后环境隔离 |
 | 登录与预览 | 控制中心取回 [Worker](wechat-launch.zh-CN.md#worker-http) 的窗口 PNG，识别可见登录码并转发给当前页面。`RUNNING` 表示进程和显示健康，登录状态为 `UNKNOWN` | 验证首次登录、重建后重新登录和双实例隔离 |
 | 自动化 | [模拟会话路由](../tests/integration/session-routes.ts) 仅供回归测试 | 先验证 Linux 能力，随后接入受限任务和 MCP |

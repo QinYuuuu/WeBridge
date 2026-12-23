@@ -9,12 +9,14 @@
   "scripts": {
     "start": "go run ./apps/server",
     "dev": "go run ./apps/server",
+    "build:novnc": "node apps/server/web/build-novnc.mjs",
     "check": "go vet ./... && tsc --noEmit",
     "test": "go test ./... && tsx --test tests/integration/*.test.ts",
     "test:web": "go test -tags browser -count=1 -v ./tests/e2e",
     "validate": "tsx scripts/validate.ts"
   },
   "devDependencies": {
+    "@novnc/novnc": "1.7.0",
     "@types/node": "^22.20.8",
     "@webridge/adapter-mock": "0.1.0",
     "@webridge/contracts": "0.1.0",
@@ -22,6 +24,7 @@
     "@webridge/policy": "0.1.0",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
+    "esbuild": "0.28.2",
     "playwright-core": "^1.66.1",
     "prettier": "^3.10.3",
     "tsx": "^4.23.16",
@@ -29,7 +32,6 @@
     "yaml": "^2.9.1"
   },
   "workspaces": [
-    "apps/*",
     "packages/*"
   ]
 }

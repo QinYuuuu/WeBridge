@@ -68,7 +68,7 @@ POST 需要 `Content-Type: application/json` 和 16–200 字节的 `Idempotency
 
 ## 开发
 
-[路由](apps/server/api/router/) → [HTTP 处理](apps/server/api/handler/) → [业务组件](apps/server/component/) → [数据库](apps/server/builder/store/database/) 和 [容器接口](apps/server/builder/container/)。[Web](apps/web/) 和 noVNC 资源编译进 Go 程序。升级 noVNC 后，在仓库根目录运行 `npm ci` 和 `npm run build:novnc -w @webridge/web` 重新生成 `apps/web/vendor/` 中的脚本和许可文件。新增后端需实现 `container.Runtime` 的 `Inspect`、`Start`、`Stop`。
+[路由](apps/server/api/router/) → [HTTP 处理](apps/server/api/handler/) → [业务组件](apps/server/component/) → [数据库](apps/server/builder/store/database/) 和 [容器接口](apps/server/builder/container/)。[Web](apps/server/web/) 和 noVNC 资源编译进 Go 程序。升级 noVNC 后，在仓库根目录运行 `npm ci` 和 `npm run build:novnc` 重新生成 `apps/server/web/vendor/` 中的脚本和许可文件。新增后端需实现 `container.Runtime` 的 `Inspect`、`Start`、`Stop`。
 
 ```sh
 go test ./...

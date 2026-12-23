@@ -42,7 +42,7 @@ The [server client](apps/server/builder/worker/client.go) discovers the current 
 
 Open **详情与登录 → 开启预览** on a running instance. Scan the code using WeChat and confirm on your phone. The read-only preview may show private conversations. Check the account yourself. The checkbox is local to the preview. QR detection cannot confirm sign-in or expiry. Closing the preview leaves WeChat running.
 
-Choose **接管操作** for exclusive keyboard and pointer control of the instance’s entire virtual display. **退出接管** returns to PNG previews. The Worker starts TigerVNC on demand with a private Unix socket. The embedded noVNC client connects through the control center. Rebuild the image and start a fresh instance to enable control on older installations. Rebuild bundled client assets with `npm ci` and `npm run build:novnc -w @webridge/web` after upgrading noVNC.
+Choose **接管操作** for exclusive keyboard and pointer control of the instance’s entire virtual display. **退出接管** returns to PNG previews. The Worker starts TigerVNC on demand with a private Unix socket. The embedded noVNC client connects through the control center. Rebuild the image and start a fresh instance to enable control on older installations. Rebuild bundled client assets with `npm ci` and `npm run build:novnc` after upgrading noVNC.
 
 Use a random per-page UUID in `X-Preview-Token` for all three preview requests. POST `{}` to `/v1/instances/{id}/previews` with an idempotency key. GET `/v1/instances/{id}/previews/{preview_id}/frame` for a non-cacheable PNG. DELETE `/v1/instances/{id}/previews/{preview_id}` to close it. For control, open a same-origin WebSocket at `/v1/instances/{id}/previews/{preview_id}/control`, send the page token as the first text message, then use binary RFB frames. The 10-minute limit includes control time. Idle previews expire after 90 seconds without requests or an active control connection. Any local client can start a preview and take control.
 
@@ -60,7 +60,7 @@ POST requests require `Content-Type: application/json` and a 16–200 byte `Idem
 
 ## Development
 
-[Handlers](apps/server/api/handler/) call [components](apps/server/component/), which coordinate [SQLite](apps/server/builder/store/database/) and [container operations](apps/server/builder/container/). The Go server embeds the [web console](apps/web/).
+[Handlers](apps/server/api/handler/) call [components](apps/server/component/), which coordinate [SQLite](apps/server/builder/store/database/) and [container operations](apps/server/builder/container/). The Go server embeds the [web console](apps/server/web/).
 
 ```sh
 go test ./...

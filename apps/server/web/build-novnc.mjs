@@ -13,7 +13,7 @@ await build({
   format: 'esm',
   minify: true,
   banner: { js: '/*! noVNC ' + pkg.version + ' | ' + source + ' | See novnc-LICENSE.txt */' },
-  outfile: 'vendor/novnc.js',
+  outfile: fileURLToPath(new URL('./vendor/novnc.js', import.meta.url)),
 })
 const notices = [
   'LICENSE.txt',
@@ -25,4 +25,4 @@ const notices = [
 ]
 const texts = await Promise.all(notices.map((file) => readFile(new URL(file, root), 'utf8')))
 const license = [source, ...texts].map((v) => v.trimEnd()).join('\n\n')
-await writeFile('vendor/novnc-LICENSE.txt', license.replace(/[ \t]+$/gm, '') + '\n')
+await writeFile(new URL('./vendor/novnc-LICENSE.txt', import.meta.url), license.replace(/[ \t]+$/gm, '') + '\n')
