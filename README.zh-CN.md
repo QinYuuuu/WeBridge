@@ -21,6 +21,28 @@ Get-Content -LiteralPath .webridge/key-3780 -Raw | Set-Clipboard
 
 每次启动都会生成新的密钥，有效期 8 小时。可在启动前设置 `$env:PORT` 改用其他端口，密钥与数据库文件名中的端口也会改变。仅监听 127.0.0.1，请勿对外转发。密钥只供本机测试，不要上传或写进 URL。
 
+### 在 Windows 上启动微信
+
+首次启动真实微信前，在项目根目录将 [config.example.toml](config.example.toml) 复制为 `config.toml`。Git 会忽略本机配置。仅使用模拟会话时可以跳过这一步。
+
+```powershell
+if (-not (Test-Path -LiteralPath config.toml)) {
+    Copy-Item -LiteralPath config.example.toml -Destination config.toml
+}
+```
+
+编辑 `config.toml`，将 `[wechat.windows]` 下的 `path` 设为本机 `Weixin.exe` 或 `WeChat.exe` 的绝对路径。旧版配置请把 `[wechat]` 改为 `[wechat.windows]`，保留原路径。
+
+粘贴密钥并点击“连接本机”，再点击顶部的“启动微信”。这会在运行 WeBridge 的 Windows 桌面上打开真实客户端，无需创建模拟会话。微信已运行时，控制台会提示你查看任务栏或系统托盘。请在客户端内登录，网页不会读取登录状态，关闭模拟会话也不会关闭微信。
+
+Linux 目前仅支持读取配置，启动客户端和 Xvfb 尚未实现。`display` 可选 `auto`（默认）、`desktop` 或 `xvfb`，详见[启动设计](docs/wechat-launch.zh-CN.md)。只需填写当前系统的配置段。
+
+保存后再次点击“启动微信”即可生效。配置缺失、格式错误或文件不存在时，控制台会显示提示，模拟会话仍可使用。PowerShell 仅用于检查当前桌面会话中是否已有微信进程。
+
+控制台通过 `POST /local/wechat/launch` 提交空对象 `{}`，需本机用户 Cookie、CSRF 令牌和幂等键。网页不能传入路径或命令行参数。返回值 `started` 表示 Windows 已创建进程，`already_running` 表示已检测到微信。
+
+### 体验模拟会话
+
 1. 连接本机并创建会话。可试用刷新、模拟过期、重新发起登录。
 2. 点击“模拟扫码”和“模拟手机确认”，核对模拟账号并点击“确认账号”。
 3. 选择明确的小程序实例，点击“绑定目标”“恢复控制”“只读检查”。结果来自本次操作的脱敏模拟证据。
@@ -88,4 +110,4 @@ Invoke-RestMethod -Uri "$base/v1/sessions" -Method Post -Headers $headers -Body 
 - `apps/server/src/service.ts` 和 `apps/server/src/store.ts` 串行处理本机命令。SQLite 在同一事务中记录操作、幂等摘要、快照和最近 128 条会话事件。游标失效时重新读取快照，再用 `event_cursor` 订阅。进程重启关闭旧会话，排队操作标为取消，执行中的操作保留为 `UNKNOWN_EFFECT`。
 - `apps/server/src/challenge.ts` 只在内存中保留 PNG，展示窗口为 120 秒。二维码 GET 只读缓存。模拟证据保存在本机数据库，访问期限受任务授权和 24 小时上限约束。数据库尚未实现定期清理。
 - `apps/server/src/worker/worker.ts` 在执行前复核授权、代次、目标、租约和截止时间。当前使用进程内模拟器，未实现独立 Worker、生产身份服务、分布式租约、离线撤销同步或多租户部署。
-- [兼容性档案](configs/profiles/compatibility.example.json) 保持未验证，生产执行关闭。真实微信进程、WMPF、网络采集、MCP、容器集成和实机验收尚未实现。小程序自动启动和微信注销返回 `422 CAPABILITY_UNAVAILABLE`。Mock 测试不能证明实机兼容性。
+- [兼容性档案](configs/profiles/compatibility.example.json) 保持未验证，生产执行关闭。真实微信仅支持在 Windows 上检测和启动客户端。登录状态读取、WMPF、网络采集、MCP、容器集成和实机验收尚未实现。小程序自动启动和微信注销返回 `422 CAPABILITY_UNAVAILABLE`。Mock 测试不能证明实机兼容性。

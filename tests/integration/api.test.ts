@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { serverFor } from '../../apps/server/src/http.ts'
@@ -11,9 +11,10 @@ import { Service } from '../../apps/server/src/service.ts'
 import { apps, fixture, id, localUser, sha, type Identity } from '@webridge/core'
 import { validate, routes } from '../../apps/server/src/schema.ts'
 import { ChallengeCache } from '../../apps/server/src/challenge.ts'
+import { readWeChatConfig, type launchWeChat } from '../../apps/server/src/wechat.ts'
 
 const gen = { session_generation: 1 }
-async function start(t: TestContext, delay = 4, path = ':memory:') {
+async function start(t: TestContext, delay = 4, path = ':memory:', launch?: typeof launchWeChat) {
   const service = new Service(path, delay)
   const auth = new Map<string, Identity>([
     ['ok', localUser],
@@ -22,7 +23,7 @@ async function start(t: TestContext, delay = 4, path = ':memory:') {
     ['agent', { ...localUser, actor_type: 'agent', agent_id: 'bot' }],
     ['expired', { ...localUser, expires: 1 }],
   ])
-  const server = createServer(serverFor(service, auth)).listen(0, '127.0.0.1')
+  const server = createServer(serverFor(service, auth, launch)).listen(0, '127.0.0.1')
   await once(server, 'listening')
   const addr = server.address()
   assert(addr && typeof addr === 'object')
@@ -108,6 +109,90 @@ async function start(t: TestContext, delay = 4, path = ':memory:') {
   }
   return { service, request, call, root, mock, s, challenge, finish, login, bind, key, run }
 }
+test('WeChat reloads the Windows section and rejects missing or invalid Windows paths', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'webridge-config-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'config.toml')
+  const read = () => readWeChatConfig(file, 'win32')
+  const configure = (path: string) => writeFileSync(file, "[wechat.windows]\npath = '" + path + "'\n")
+  assert.throws(read, { code: 'CONFIG_UNREADABLE' })
+  for (const toml of ['[wechat', '', '[wechat.windows]\npath = 1', "[wechat]\npath = 'C:\\Weixin.exe'"]) {
+    writeFileSync(file, toml)
+    assert.throws(read, { code: 'CONFIG_INVALID' })
+  }
+  for (const path of [
+    '',
+    'Weixin.exe',
+    '\\\\server\\share\\WeChat.exe',
+    'C:\\other.exe',
+    'C:\\Weixin.exe -x',
+  ]) {
+    configure(path)
+    assert.throws(read, { code: 'CONFIG_INVALID' })
+  }
+  for (const path of ['D:\\应用程序\\Weixin\\Weixin.exe', 'C:\\Program Files\\Tencent\\WeChat\\WeChat.exe']) {
+    configure(path)
+    assert.deepEqual(read(), { platform: 'windows', path })
+  }
+})
+test('one TOML file supports both platforms and validates only the selected section', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'webridge-platform-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'config.toml')
+  const windows = "[wechat.windows]\npath = 'C:\\Weixin.exe'\n"
+  const linux = "[wechat.linux]\npath = '/opt/wechat/wechat'\n"
+  for (const display of [undefined, 'auto', 'desktop', 'xvfb']) {
+    writeFileSync(file, windows + linux + (display ? "display = '" + display + "'" : ''))
+    assert.deepEqual(readWeChatConfig(file, 'linux'), {
+      platform: 'linux',
+      path: '/opt/wechat/wechat',
+      display: display ?? 'auto',
+    })
+    if (process.platform === 'linux' || process.platform === 'win32')
+      assert.deepEqual(readWeChatConfig(file), readWeChatConfig(file, process.platform))
+  }
+  for (const settings of ['', "[wechat.linux]\npath = 'wechat'", linux + "display = 'offscreen'"]) {
+    writeFileSync(file, windows + settings)
+    assert.throws(() => readWeChatConfig(file, 'linux'), { code: 'CONFIG_INVALID' })
+    assert.deepEqual(readWeChatConfig(file, 'win32'), { platform: 'windows', path: 'C:\\Weixin.exe' })
+  }
+  writeFileSync(file, linux)
+  assert.equal(readWeChatConfig(file, 'linux').platform, 'linux')
+  assert.throws(() => readWeChatConfig(file, 'win32'), { code: 'CONFIG_INVALID' })
+  assert.throws(() => readWeChatConfig(file, 'darwin'), { code: 'UNSUPPORTED_PLATFORM' })
+})
+test('desktop launch requires the console, rejects arguments, and merges concurrent clicks', async (t) => {
+  let calls = 0
+  const { request } = await start(t, 4, ':memory:', async () => {
+    calls++
+    await wait(50)
+    return calls === 1 ? 'started' : 'already_running'
+  })
+  const url = '/local/wechat/launch'
+  assert.equal((await request(url, {}, undefined, '')).status, 401)
+  assert.equal((await request(url, {})).status, 403)
+  assert.equal((await request('/mock/connect', {}, undefined, 'agent')).status, 403)
+  const cookie = (await request('/mock/connect', {})).headers.get('set-cookie')!.split(';')[0]
+  const context = await request('/mock/context', undefined, undefined, '', { cookie })
+  const { csrf } = (await context.json()) as { csrf: string }
+  const headers = { cookie, 'X-CSRF-Token': csrf }
+  assert.equal((await request(url, {}, undefined, '', { cookie })).status, 403)
+  assert.equal(
+    (await request(url, {}, undefined, '', { ...headers, Origin: 'https://example.org' })).status,
+    403,
+  )
+  assert.equal((await request(url, { path: 'other.exe' }, undefined, '', headers)).status, 400)
+  assert.equal((await request(url + '?args=x', {}, undefined, '', headers)).status, 400)
+  assert.equal((await request(url, {}, 'bad', '', headers)).status, 400)
+  assert.equal(calls, 0)
+  const click = async (key = id('key')) => (await request(url, {}, key, '', headers)).json()
+  const key = id('key')
+  const started = { status: 'started' }
+  assert.deepEqual(await Promise.all([click(key), click()]), [started, started])
+  assert.deepEqual(await click(key), started)
+  assert.equal(calls, 1)
+  assert.deepEqual(await click(), { status: 'already_running' })
+})
 test('OpenAPI routes, ownership, input validation and scoped idempotency', async (t) => {
   const { call, s, key, root } = await start(t)
   assert.equal(routes.filter((r) => !r.kind.startsWith('mock')).length, 20)

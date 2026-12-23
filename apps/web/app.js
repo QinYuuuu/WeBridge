@@ -1,5 +1,7 @@
 const $ = (s) => document.querySelector(s)
 const panel = $('#panel')
+const launch = $('#launch')
+const launchStatus = $('#launch-status')
 const labels = {
   ACTIVE: '活动中',
   CLOSED: '已关闭',
@@ -98,15 +100,31 @@ async function perform(fn) {
   if (busy) return
   busy = true
   warning('')
-  document.querySelectorAll('button').forEach((el) => (el.disabled = true))
+  document.querySelectorAll('#panel button, #controls button').forEach((el) => (el.disabled = true))
   try {
     await fn()
   } catch (e) {
     warning(e.message)
   } finally {
     busy = false
-    document.querySelectorAll('button').forEach((el) => (el.disabled = false))
+    document.querySelectorAll('#panel button, #controls button').forEach((el) => (el.disabled = false))
     await sync()
+  }
+}
+launch.onclick = async () => {
+  launch.disabled = true
+  launchStatus.textContent = '正在检查并启动微信…'
+  try {
+    const { status } = await api('/local/wechat/launch', {})
+    launchStatus.textContent =
+      status === 'already_running'
+        ? '微信已在运行，请查看任务栏或系统托盘。'
+        : '已启动微信，请在微信客户端中完成登录。'
+  } catch (e) {
+    launchStatus.textContent = e.message
+    if (e.status === 401) await sync()
+  } finally {
+    launch.disabled = !csrf
   }
 }
 function status(s) {
@@ -199,11 +217,17 @@ function disconnected() {
 }
 async function sync() {
   if (busy) return
+  // This snapshot also covers any queued event refresh, which could reset a new selection.
+  clearTimeout(refreshTimer)
   const n = ++view
   clearInterval(timer)
   try {
     const context = await api('/mock/context')
     if (n !== view) return
+    if (!csrf) {
+      launch.disabled = false
+      launchStatus.textContent = '启动后请在微信客户端中登录，无需创建模拟会话。'
+    }
     csrf = context.csrf
     $('#online').textContent = '本机已连接'
     $('#online').className = 'live'
@@ -242,6 +266,9 @@ async function sync() {
   } catch (e) {
     if (n !== view) return
     if (e.status === 401) {
+      csrf = undefined
+      launch.disabled = true
+      launchStatus.textContent = '连接本机后，可直接启动 Windows 微信客户端。'
       stream?.close()
       stream = null
       status(null)
@@ -296,9 +323,7 @@ async function render(n) {
       img,
       time,
       row(
-        button('刷新二维码', () =>
-          operation('/login/challenge/refresh', { expected_revision: m.revision }),
-        ),
+        button('刷新二维码', () => operation('/login/challenge/refresh', { expected_revision: m.revision })),
         button('取消登录', () => operation('/close', {})),
       ),
       simulator(

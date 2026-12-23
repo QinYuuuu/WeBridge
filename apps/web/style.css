@@ -104,6 +104,27 @@ small {
   color: var(--muted);
   line-height: 1.7;
 }
+.client {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 24px;
+  margin-bottom: 20px;
+}
+.client strong {
+  font-size: 16px;
+}
+#launch-status {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+#launch {
+  flex-shrink: 0;
+}
+#launch:disabled {
+  cursor: default;
+}
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1.8fr) minmax(320px, 1fr);
@@ -366,6 +387,9 @@ footer {
   }
 }
 @media (max-width: 600px) {
+  .client {
+    padding: 15px;
+  }
   .bar {
     height: 60px;
     gap: 10px;
