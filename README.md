@@ -9,14 +9,14 @@ Create, inspect, start and stop isolated instances in a browser. The [Dockerfile
 Use the Go toolchain in [go.mod](go.mod) and the [native WSLC CLI](https://learn.microsoft.com/en-us/windows/wsl/wsl-container) on Windows. The Docker backend selected by default on other platforms is a placeholder. Run these commands from the repository root in PowerShell.
 
 ```powershell
-wslc build -t webridge/wechat:local apps/worker
+wslc build -f apps/worker/Dockerfile -t webridge/wechat:local .
 go run ./apps/server
 ```
 
 To run the image independently on x86_64 Linux without a volume, use the following commands.
 
 ```sh
-docker build -t webridge/wechat:local apps/worker
+docker build -f apps/worker/Dockerfile -t webridge/wechat:local .
 docker run --rm --shm-size=256m webridge/wechat:local
 ```
 
@@ -31,6 +31,12 @@ At startup the server reads `config.toml` from the working directory and uses de
 Instances start in `STOPPED`. An instance becomes `RUNNING` after a successful health check. Login remains `UNKNOWN`. New containers run without data volumes. **Stopping an instance removes the container and its local WeChat data.** The next start creates a fresh environment. Closing the server leaves containers running.
 
 Use a single server process per SQLite file. When `db_path` is empty, WSLC uses `.webridge/instances-wslc.db`. On startup the controller checks container identity and resumes pending lifecycle operations.
+
+## Worker HTTP
+
+Set `WEBRIDGE_API_KEY` before starting the control center. WSLC passes this shared key to new containers and maps port `18080` to a random port on `127.0.0.1`. Find the port with `wslc container ls`. Existing containers retain their original settings. Without a key, WSLC publishes no port and only the internal health check is available.
+
+`GET /health` checks X11 and the WeChat process. Send `Authorization: Bearer <API_KEY>` for `GET /v1/wechat/status` (JSON) and `GET /v1/wechat/frame` (PNG). The worker captures only a single verified WeChat window. A frame may contain a sign-in code or private conversations. Keep it in memory. This key protects only the worker endpoints. The control center still has no authentication.
 
 ## API
 

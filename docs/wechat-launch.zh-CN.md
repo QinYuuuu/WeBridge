@@ -1,6 +1,35 @@
 # 微信 Worker 启动与验收
 
-[Go 控制中心](../README.zh-CN.md)已支持 WSLC 启停和私有 Xvfb 健康检查。[Dockerfile](../apps/worker/Dockerfile) 在构建时安装 Linux 微信，容器启动时通过 `xvfb-run` 和 `dbus-run-session` 运行客户端。微信使用容器内的用户目录。以下为完整 Worker 的目标验收步骤。
+[Go 控制中心](../README.zh-CN.md)已支持 WSLC 启停和 Worker 健康检查。[Dockerfile](../apps/worker/Dockerfile) 在构建时编译 Go Worker 并安装 Linux 微信。容器通过 `xvfb-run` 和 `dbus-run-session` 启动 Worker，由 Worker 启动微信。微信主进程退出后 Worker 也会退出。
+
+## Worker HTTP
+
+在仓库根目录构建镜像。以下 PowerShell 示例在当前终端生成一次 API Key，供新实例共用。已有密钥时跳过赋值。
+
+```powershell
+wslc build -f apps/worker/Dockerfile -t webridge/wechat:local .
+$env:WEBRIDGE_API_KEY = [guid]::NewGuid().ToString('N')
+go run ./apps/server
+```
+
+从控制台启动实例。在能读取同一密钥的终端中调用 Worker。用 `wslc container ls` 查看端口映射，将示例端口换成本机端口。也可直接从密钥管理工具向两个终端注入同一环境变量。
+
+```powershell
+$base = 'http://127.0.0.1:62151'
+$headers = @{ Authorization = "Bearer $env:WEBRIDGE_API_KEY" }
+Invoke-RestMethod "$base/health"
+Invoke-RestMethod "$base/v1/wechat/status" -Headers $headers
+$frame = Invoke-WebRequest "$base/v1/wechat/frame" -Headers $headers
+$frame.RawContentLength
+```
+
+| 请求 | 行为 |
+| --- | --- |
+| `GET /health` | 免鉴权。X11 可连接且微信主进程存在时返回 200，否则返回 503 |
+| `GET /v1/wechat/status` | 返回 `display_ready`、`process_running`、`window_ready`、`login_state`。有唯一窗口时附带 `window.width` 和 `window.height` |
+| `GET /v1/wechat/frame` | 按需返回 `image/png`。没有唯一目标、窗口切换或采集失败时返回 503，并发采集返回 429 |
+
+后两个接口只接受 `Authorization: Bearer <API_KEY>`。密钥缺失、错误或容器未配置密钥时返回 401。所有响应设置 `Cache-Control: no-store`。Worker 通过 X-Resource 核对窗口归属，使用 XComposite 采集窗口，不采集整个桌面。窗口可见无法证明账号已登录，当前 `login_state` 始终为 `UNKNOWN`。画面可能包含二维码和聊天内容，请勿记录或保存。此接口仅供本机控制中心和开发验收使用。
 
 ## Linux 容器的启动顺序
 
