@@ -18,10 +18,10 @@ import (
 func TestConcurrentSubmissionAndRecovery(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "instances.db")
-	db, err := database.Open(path, "docker")
+	db, err := database.NewDB(t.Context(), database.DBConfig{DSN: path})
 	require.NoError(t, err)
 	runtime := mockcontainer.NewMockRuntime(t)
-	c := NewInstanceComponent(db, runtime)
+	c := NewInstanceComponent(database.NewInstanceStoreWithDB(db), database.NewOperationStoreWithDB(db), runtime)
 	a, err := c.Create(ctx, "key", "alpha")
 	require.NoError(t, err)
 	b, err := c.Create(ctx, "key2", "beta")
@@ -39,19 +39,19 @@ func TestConcurrentSubmissionAndRecovery(t *testing.T) {
 		require.NoError(t, errs[j])
 		require.Equal(t, ops[0], ops[j])
 	}
-	require.NoError(t, db.MarkRunning(ctx, ops[0].ID))
+	require.NoError(t, c.operations.MarkRunning(ctx, ops[0].ID))
 	require.NoError(t, db.Close())
 
-	db, err = database.Open(path, "docker")
+	db, err = database.NewDB(t.Context(), database.DBConfig{DSN: path})
 	require.NoError(t, err)
 	defer db.Close()
-	c = NewInstanceComponent(db, runtime)
+	c = NewInstanceComponent(database.NewInstanceStoreWithDB(db), database.NewOperationStoreWithDB(db), runtime)
 	spec := container.Spec{InstanceID: a.ID, Profile: a.Profile}
 	// The container was started before a crash. Recover without starting it twice.
 	runtime.EXPECT().Inspect(mock.Anything, spec).Return(container.State{Exists: true, Running: true, Ready: true, BootID: "boot1"}, nil).Twice()
 	runtime.EXPECT().Inspect(mock.Anything, spec).Return(container.State{Exists: true, Running: true, Ready: true, BootID: "boot2"}, nil).Once()
 	for _, generation := range []int{1, 1, 2} {
-		i, err := c.Get(ctx, a.ID)
+		i, err := c.instances.FindByPublicID(ctx, a.ID)
 		require.NoError(t, err)
 		require.NoError(t, c.reconcile(ctx, i, true))
 		current, err := c.Get(ctx, a.ID)
@@ -75,20 +75,20 @@ func TestFailedAndUnconfirmedStarts(t *testing.T) {
 		{errors.New("lost connection"), "UNKNOWN_EFFECT"},
 	} {
 		t.Run(tc.status, func(t *testing.T) {
-			db, err := database.Open(":memory:", "docker")
+			db, err := database.NewDB(t.Context(), database.DBConfig{DSN: ":memory:"})
 			require.NoError(t, err)
 			defer db.Close()
 			runtime := mockcontainer.NewMockRuntime(t)
-			c := NewInstanceComponent(db, runtime)
+			c := NewInstanceComponent(database.NewInstanceStoreWithDB(db), database.NewOperationStoreWithDB(db), runtime)
 			i, err := c.Create(ctx, "a", "A")
 			require.NoError(t, err)
 			op, err := c.Submit(ctx, i.ID, "start", "key")
 			require.NoError(t, err)
-			i, err = c.Get(ctx, i.ID)
+			pending, err := c.instances.FindByPublicID(ctx, i.ID)
 			require.NoError(t, err)
 			runtime.EXPECT().Inspect(mock.Anything, mock.Anything).Return(container.State{}, nil).Once()
 			runtime.EXPECT().Start(mock.Anything, mock.Anything).Return(tc.fault).Once()
-			require.NoError(t, c.reconcile(ctx, i, false))
+			require.NoError(t, c.reconcile(ctx, pending, false))
 			result, err := c.Submit(ctx, i.ID, "start", "key")
 			require.NoError(t, err)
 			require.Equal(t, op.ID, result.ID)

@@ -52,12 +52,12 @@ func serve() error {
 		return err
 	}
 	defer listener.Close()
-	s, err := database.Open(*path, *mode)
-	if err != nil {
+	config := database.DBConfig{Dialect: database.DialectSQLite, DSN: *path}
+	if err := database.InitDB(config); err != nil {
 		return err
 	}
-	defer s.Close()
-	c := component.NewInstanceComponent(s, runtime)
+	defer database.GetDB().Close()
+	c := component.NewInstanceComponent(database.NewInstanceStore(), database.NewOperationStore(), runtime)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	server := &http.Server{Handler: router.New(c, *mode), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}

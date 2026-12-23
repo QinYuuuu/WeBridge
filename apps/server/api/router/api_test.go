@@ -23,11 +23,11 @@ import (
 const key = "test-key-0123456789"
 
 func TestInstances(t *testing.T) {
-	db, err := database.Open(":memory:", "test")
+	db, err := database.NewDB(t.Context(), database.DBConfig{DSN: ":memory:"})
 	require.NoError(t, err)
 	defer db.Close()
 	runtime := mockcontainer.NewMockRuntime(t)
-	c := component.NewInstanceComponent(db, runtime)
+	c := component.NewInstanceComponent(database.NewInstanceStoreWithDB(db), database.NewOperationStoreWithDB(db), runtime)
 	h := router.New(c, "test")
 	request := func(path, body, k string, status int, out any) {
 		t.Helper()
