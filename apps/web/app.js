@@ -86,7 +86,7 @@ async function refresh(force = false) {
     const data = await request('')
     if (current !== revision) return
     const { items, runtime } = data
-    byId('runtime').textContent = runtime === 'mock' ? '模拟环境' : 'Docker · Xvfb'
+    byId('runtime').textContent = { mock: '模拟环境', docker: 'Docker · Xvfb', wslc: 'WSLC · Xvfb' }[runtime] ?? runtime
     byId('description').textContent =
       runtime === 'mock' ? '当前仅模拟实例启停，不会启动微信。' : '测试容器仅运行虚拟显示，尚未接入微信。'
     byId('add').disabled = false

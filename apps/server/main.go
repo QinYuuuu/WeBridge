@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	goruntime "runtime"
 	"strconv"
 	"syscall"
 	"time"
@@ -25,19 +26,27 @@ func main() {
 	}
 }
 
+func defaultRuntime() string {
+	if goruntime.GOOS == "windows" {
+		return "wslc"
+	}
+	return "docker"
+}
+
 func serve() error {
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "3780"
 	}
-	mode := flag.String("runtime", "docker", "container runtime")
-	wsl := flag.String("docker-wsl", os.Getenv("WEBRIDGE_DOCKER_WSL"), "run the Docker CLI in this WSL distribution")
+	mode := flag.String("runtime", defaultRuntime(), "container runtime (wslc or docker)")
 	path := flag.String("db", "", "SQLite file (default .webridge/instances-<runtime>.db)")
 	flag.Parse()
 	var runtime container.Runtime
 	switch *mode {
 	case "docker":
-		runtime = container.Docker{WSLDistro: *wsl}
+		runtime = container.Docker{}
+	case "wslc":
+		runtime = container.WSLC{}
 	default:
 		return fmt.Errorf("invalid runtime %q", *mode)
 	}

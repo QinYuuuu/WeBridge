@@ -10,14 +10,23 @@ import (
 	"github.com/google/uuid"
 )
 
-// Run explicitly on a Docker host after building apps/worker.
 func TestDockerLifecycle(t *testing.T) {
 	if os.Getenv("WEBRIDGE_DOCKER_TEST") != "1" {
 		t.Skip("requires Docker and test image")
 	}
+	testLifecycle(t, Docker{}, dockerCLI)
+}
+
+func TestWSLCLifecycle(t *testing.T) {
+	if os.Getenv("WEBRIDGE_WSLC_TEST") != "1" {
+		t.Skip("requires WSLC and test image")
+	}
+	testLifecycle(t, WSLC{}, wslcCLI)
+}
+
+func testLifecycle(t *testing.T, d Runtime, cmd cli) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	d := Docker{WSLDistro: os.Getenv("WEBRIDGE_DOCKER_WSL")}
 	start := func(s Spec) State {
 		t.Helper()
 		if err := d.Start(ctx, s); err != nil {
@@ -42,7 +51,7 @@ func TestDockerLifecycle(t *testing.T) {
 			if err := d.Stop(clean, s); err != nil {
 				t.Error(err)
 			}
-			if _, err := d.run(clean, "volume", "rm", s.Profile); err != nil {
+			if _, err := cmd.run(clean, "volume", "rm", s.Profile); err != nil {
 				t.Error(err)
 			}
 		})
@@ -50,7 +59,7 @@ func TestDockerLifecycle(t *testing.T) {
 	}
 	a := allocate()
 	first := start(a)
-	if _, err := d.run(ctx, "exec", "webridge-"+a.InstanceID, "touch", "/profile/persist"); err != nil {
+	if _, err := cmd.run(ctx, "exec", "webridge-"+a.InstanceID, "touch", "/profile/persist"); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.Start(ctx, Spec{InstanceID: "other-" + a.InstanceID, Profile: a.Profile}); !errors.Is(err, ErrProfileInUse) {
@@ -58,7 +67,7 @@ func TestDockerLifecycle(t *testing.T) {
 	}
 	b := allocate()
 	second := start(b)
-	if _, err := d.run(ctx, "exec", "webridge-"+b.InstanceID, "test", "!", "-f", "/profile/persist"); err != nil {
+	if _, err := cmd.run(ctx, "exec", "webridge-"+b.InstanceID, "test", "!", "-f", "/profile/persist"); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.Stop(ctx, Spec{InstanceID: a.InstanceID, Profile: b.Profile}); !errors.Is(err, ErrMismatch) {
@@ -70,7 +79,7 @@ func TestDockerLifecycle(t *testing.T) {
 	if next := start(a); next.BootID == first.BootID {
 		t.Fatal("stale boot ID")
 	}
-	if _, err := d.run(ctx, "exec", "webridge-"+a.InstanceID, "test", "-f", "/profile/persist"); err != nil {
+	if _, err := cmd.run(ctx, "exec", "webridge-"+a.InstanceID, "test", "-f", "/profile/persist"); err != nil {
 		t.Fatal("profile lost")
 	}
 	if state, err := d.Inspect(ctx, b); err != nil || state.BootID != second.BootID || !state.Ready {

@@ -7,6 +7,8 @@ import (
 	"errors"
 )
 
+const workerImage = "webridge/xvfb-test:local"
+
 type Spec struct {
 	InstanceID string
 	Profile    string
