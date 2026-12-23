@@ -40,7 +40,9 @@ $frame.RawContentLength
 | `GET /v1/wechat/frame` | 按需返回 `image/png`。没有可预览窗口、窗口切换或采集失败时返回 503，并发采集返回 429 |
 | `GET /v1/wechat/control` | 仅供控制中心使用。通过 `Upgrade: webridge-rfb` 升级到 RFB 字节流。已被接管时返回 409 |
 
-三个 `/v1/wechat/` 接口只接受 `Authorization: Bearer <API_KEY>`。密钥缺失、错误或容器未配置密钥时返回 401。普通 HTTP 响应设置 `Cache-Control: no-store`。Worker 通过 X-Resource 核对窗口归属，使用 XComposite 单独采集各窗口，按 X11 的位置和叠放顺序合成一张 PNG。预览范围是这些窗口的外接矩形，窗口之间的空隙透明。弹窗会遮挡下方内容。小程序和内置浏览器的独立窗口还需核实可执行文件路径和与当前微信主进程的父子关系。窗口可见无法证明账号已登录，当前 `login_state` 始终为 `UNKNOWN`。画面可能包含二维码和聊天内容，请勿记录或保存。此接口仅供本机控制中心和开发验收使用。
+三个 `/v1/wechat/` 接口只接受 `Authorization: Bearer <API_KEY>`。密钥缺失、错误或容器未配置密钥时返回 401。普通 HTTP 响应设置 `Cache-Control: no-store`。Worker 通过 X-Resource 核对窗口归属，使用 XComposite 单独采集各窗口，按 X11 的位置和叠放顺序合成一张 PNG。预览范围是这些窗口的外接矩形，窗口之间的空隙透明。弹窗会遮挡下方内容。小程序和内置浏览器的独立窗口还需核实可执行文件路径和与当前微信主进程的父子关系。画面可能包含二维码和聊天内容，请勿记录或保存。此接口仅供本机控制中心和开发验收使用。
+
+查询状态时，[Worker](../apps/worker/login.go) 仅读取微信主进程可见窗口的 X11 属性，无需截图。对当前镜像中的 Linux 微信 4.1.13.29，核对窗口类、标题和尺寸限制后，固定为 292 × 396 的登录窗口对应 `LOGGED_OUT`，最小尺寸为 438 × 425 的可调整主窗口对应 `LOGGED_IN`。窗口切换、多个窗口同时匹配或缺少可识别窗口时返回 `UNKNOWN`。升级微信或调整显示缩放后需重新验证这些属性。该判断只反映客户端界面，无法确认账号身份、手机扫码进度或会话是否仍然有效。
 
 ### 从控制中心查询
 
@@ -52,7 +54,7 @@ $frame.RawContentLength
     "display_ready": true,
     "process_running": true,
     "window_ready": true,
-    "login_state": "UNKNOWN",
+    "login_state": "LOGGED_OUT",
     "window": {"width": 292, "height": 396}
   }
 }

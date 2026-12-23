@@ -57,12 +57,15 @@ export function openDetails(item, labels, faults) {
   let control
   let objectURL
   let ready = false
-  let login
+  let loginState
   const checked = el('checked-account')
   function showLogin() {
-    text('login', active?.qr ? '可见登录二维码' : checked.checked ? '已人工核对' : login)
+    const label = loginState ? loginLabels[loginState] || '未确认' : '—'
+    text('login', active?.qr ? '可见登录二维码' : label)
+    const canCheck = objectURL && !active?.qr && (loginState === 'LOGGED_IN' || loginState === 'UNKNOWN')
+    el('account-check').hidden = !canCheck
+    if (!canCheck) checked.checked = false
   }
-  checked.onchange = showLogin
   text('instance-title', item.name || '未命名实例')
   text('instance-id', item.instance_id)
   el('dismiss').onclick = () => dialog.close()
@@ -72,8 +75,6 @@ export function openDetails(item, labels, faults) {
     if (objectURL) URL.revokeObjectURL(objectURL)
     objectURL = undefined
     el('placeholder').hidden = false
-    el('account-check').hidden = true
-    checked.checked = false
     showLogin()
   }
 
@@ -111,7 +112,7 @@ export function openDetails(item, labels, faults) {
     text('uptime', uptime(detail))
     text('process', w ? (w.process_running ? '运行中' : '已退出') : '—')
     text('window', w ? (w.window ? w.window.width + ' × ' + w.window.height : '等待窗口') : '—')
-    login = running ? loginLabels[detail.login_state] || '未确认' : '—'
+    loginState = running ? detail.login_state || 'UNKNOWN' : undefined
     showLogin()
     text('detail-error', messages[error] || faults[error] || error)
     el('detail-error').hidden = !error
@@ -139,6 +140,7 @@ export function openDetails(item, labels, faults) {
       if (closed) return
       if (error.message === 'RESOURCE_NOT_FOUND') return close()
       ready = false
+      loginState = 'UNKNOWN'
       stop('无法读取实例状态，正在重试。')
       text('detail-error', messages.CONNECTION)
       el('detail-error').hidden = false
@@ -169,9 +171,8 @@ export function openDetails(item, labels, faults) {
       nextURL = undefined
       session.qr = response.headers.get('X-WeBridge-Login-QR') === 'visible'
       const size = image.naturalWidth + 'x' + image.naturalHeight
-      if (session.qr || size !== session.size) checked.checked = false
+      if (size !== session.size) checked.checked = false
       session.size = size
-      el('account-check').hidden = session.qr
       showLogin()
       text('preview-state', session.qr ? '请用手机微信扫码' : '实时预览 · 以微信画面为准')
     } catch (error) {

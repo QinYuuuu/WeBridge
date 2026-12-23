@@ -22,7 +22,9 @@ The service listens on loopback and has **no authentication or access control**.
 
 At startup the server reads `config.toml` from the working directory and uses defaults if the file is missing. Set `port` (default `3780`), `runtime` and `db_path` at the top of the file as shown in [config.example.toml](config.example.toml). Restart the server after editing. The `PORT` environment variable and the `-runtime` and `-db` flags are no longer used.
 
-Instances start in `STOPPED`. An instance becomes `RUNNING` after a successful health check. Login remains `UNKNOWN`. **Stopping an instance preserves its container and local WeChat data.** The console closes previews and control sessions and runs `wslc stop`. The next start uses `wslc start` with the original image, API key and port configuration. WeChat may still require sign-in. Closing the server leaves containers running.
+Instances start in `STOPPED`. An instance becomes `RUNNING` after a successful health check. The details dialog checks login status about every five seconds even with preview off. The Worker infers `LOGGED_IN` from the main WeChat window and `LOGGED_OUT` from the sign-in window. Ambiguous cases return `UNKNOWN`.
+
+**Stopping an instance preserves its container and local WeChat data.** The console closes previews and control sessions and runs `wslc stop`. The next start uses `wslc start` with the original image, API key and port configuration. WeChat may still require sign-in. Closing the server leaves containers running.
 
 Choose **删除** to close previews and control sessions, remove the container and its local WeChat data, and remove the instance from the list. You cannot restart a deleted ID. If cleanup fails, the instance stays visible so you can retry. SQLite retains the instance marked as deleted and its operation history.
 

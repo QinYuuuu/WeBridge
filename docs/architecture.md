@@ -1,6 +1,6 @@
 # WeBridge 平台架构
 
-**目标架构草案 v0.2 · 2026-12-23**　当前[运行版本](../README.zh-CN.md)实现了单机实例管理、微信窗口只读预览和人工接管。Go 服务没有平台用户鉴权，使用预装 Linux 微信和 Xvfb 的容器。身份、授权、自动登录状态识别和自动化属于后续设计。
+**目标架构草案 v0.2 · 2026-12-23**　当前[运行版本](../README.zh-CN.md)实现了单机实例管理、微信登录状态识别、窗口只读预览和人工接管。Go 服务没有平台用户鉴权，使用预装 Linux 微信和 Xvfb 的容器。身份、授权和自动化属于后续设计。
 
 WeBridge 用一个控制中心管理多个微信实例。**每个运行中的实例独占一个 Linux 容器和一套虚拟显示。** 用户在 Web 里选择实例，浏览器所在的电脑无需安装微信。停止后保留容器和微信数据，删除实例时一并清理。
 
@@ -11,7 +11,7 @@ WeBridge 用一个控制中心管理多个微信实例。**每个运行中的实
 | 服务 | [Go 控制中心](../apps/server/main.go) 监听 `127.0.0.1`，通过 SQLite 持久化实例和操作 | 接入 Worker 心跳和能力报告 |
 | Web | [实例控制台](../apps/server/web/) 支持创建、查看、启停、详情和限时预览 | 验证扫码及手机确认后的窗口切换 |
 | 执行环境 | [WSLC 后端](../apps/server/builder/container/wslc.go)启动[预装微信和 Go Worker 的容器](../apps/worker/Dockerfile)，微信数据随容器删除 | 验证重建后环境隔离 |
-| 登录与预览 | 控制中心取回 [Worker](wechat-launch.zh-CN.md#worker-http) 的窗口 PNG，识别可见登录码并转发给当前页面。`RUNNING` 表示进程和显示健康，登录状态为 `UNKNOWN` | 验证首次登录、重建后重新登录和双实例隔离 |
+| 登录与预览 | `RUNNING` 表示进程和显示健康。[Worker](wechat-launch.zh-CN.md#worker-http) 根据微信窗口属性推断登录状态。开启预览后，控制中心识别 PNG 中可见的登录码并转发画面 | 验证首次登录、重建后重新登录和双实例隔离 |
 | 自动化 | [模拟会话路由](../tests/integration/session-routes.ts) 仅供回归测试 | 先验证 Linux 能力，随后接入受限任务和 MCP |
 
 当前没有 Compose 部署。[兼容性档案](../configs/profiles/compatibility.example.json) 仍未验证。

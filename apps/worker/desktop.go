@@ -50,13 +50,15 @@ func (d desktop) observe(capture bool) (status, []byte) {
 	}
 	s.Window = &window{Width: uint16(bounds.Dx()), Height: uint16(bounds.Dy())}
 	s.WindowReady = true
-	if !capture {
-		return s, nil
+	var frame []byte
+	if capture {
+		frame = capturePNG(conn, layers, bounds)
+	} else {
+		s.LoginState = d.loginState(layers, func(l layer) string { return windowLoginState(conn, l) })
 	}
-	frame := capturePNG(conn, layers, bounds)
-	// Discard a frame if any window changed ownership, geometry or stacking order.
+	// Discard observations spanning a window switch or process exit.
 	if !slices.Equal(layers, d.windows(conn)) || !d.running() {
-		s.Window, s.WindowReady = nil, false
+		s.Window, s.WindowReady, s.LoginState = nil, false, "UNKNOWN"
 		return s, nil
 	}
 	return s, frame

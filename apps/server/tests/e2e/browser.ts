@@ -86,6 +86,7 @@ try {
     await entry.getByRole('button', { name: '详情与登录' }).click()
     await page.getByRole('dialog').getByText(name).waitFor()
     if (real) {
+      await page.locator('#login').getByText('未登录', { exact: true }).waitFor()
       await click('开启预览')
       await page.getByText('可见登录二维码').waitFor()
       assert.notEqual(await page.locator('#uptime').textContent(), '—')
@@ -161,6 +162,24 @@ try {
       await page.getByText(/WEBRIDGE_API_KEY/).waitFor()
       assert(await page.getByRole('button', { name: '开启预览' }).isDisabled())
       await check('detail-' + width)
+      if (width === 1280) {
+        // A new detail response must update the label without opening a preview.
+        await page.route(
+          '**/v1/instances/*',
+          async (route) => {
+            const response = await route.fetch()
+            const detail = await response.json()
+            detail.login_state = 'LOGGED_IN'
+            detail.wechat = { display_ready: true, process_running: true, login_state: 'LOGGED_IN' }
+            await route.fulfill({ json: detail })
+          },
+          { times: 1 },
+        )
+        await page.locator('#login').getByText('已登录', { exact: true }).waitFor()
+        await page.route('**/v1/instances/*', (route) => route.abort(), { times: 1 })
+        await page.getByText(/控制中心连接中断/).waitFor()
+        assert.equal(await page.locator('#login').textContent(), '未确认')
+      }
     }
     await click('关闭详情')
     const remove = entry.getByRole('button', { name: '删除' })
