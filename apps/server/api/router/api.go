@@ -38,10 +38,15 @@ func NewWithHandler(h *handler.InstanceHandler) *Router {
 	mux.HandleFunc("POST /v1/instances/{id}/start", h.Submit("start"))
 	mux.HandleFunc("POST /v1/instances/{id}/stop", h.Submit("stop"))
 	mux.HandleFunc("GET /v1/operations/{id}", h.Operation)
+	mux.HandleFunc("POST /v1/instances/{id}/previews", h.Preview)
+	mux.HandleFunc("GET /v1/instances/{id}/previews/{preview}/frame", h.Preview)
+	mux.HandleFunc("DELETE /v1/instances/{id}/previews/{preview}", h.Preview)
 	mux.Handle("GET /", http.FileServerFS(web.Assets))
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'")
 		mux.ServeHTTP(w, r)
 	})
 	return &Router{Handler: api, instances: h}

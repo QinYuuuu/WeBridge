@@ -1,3 +1,5 @@
+import { openDetails } from './preview.js'
+
 const byId = (id) => document.getElementById(id)
 const dialog = document.querySelector('dialog')
 const form = document.querySelector('form')
@@ -16,6 +18,8 @@ const faults = {
   DISPLAY_UNAVAILABLE: '无法连接虚拟显示。',
   CONTAINER_MISMATCH: '容器标识或挂载配置与记录不符。',
   WORKER_MISSING: '没有找到运行中的容器。',
+  START_TIMEOUT: '启动超时，请检查容器状态。',
+  WORKER_STILL_PRESENT: '容器尚未停止，请重新检查。',
 }
 
 async function request(path, body) {
@@ -54,11 +58,15 @@ function row(item) {
   if (item.last_error) detail.append(element('p', faults[item.last_error] || item.last_error, 'fault'))
   const status = element('span', labels[item.state], 'state ' + item.state)
   const actions = element('div', '', 'actions')
+  const view = element('button', item.state === 'RUNNING' ? '详情与登录' : '详情')
+  view.onclick = () => openDetails(item, labels, faults)
+  actions.append(view)
   const choices = item.last_error ? ['stop', 'start'] : [item.desired_state === 'STOPPED' ? 'start' : 'stop']
   for (const kind of choices) {
     const button = element('button', kind === 'start' ? '启动' : '停止', kind === 'start' ? 'start' : '')
     button.disabled = !!item.pending_operation_id
     button.onclick = async () => {
+      if (kind === 'stop' && !confirm('停止后会删除容器内的全部微信数据，再次启动需要重新登录。确定停止吗？')) return
       for (const action of actions.children) action.disabled = true
       byId('error').hidden = true
       try {
@@ -87,7 +95,7 @@ async function refresh(force = false) {
     const { items, runtime } = data
     byId('runtime').textContent = { mock: '模拟环境', docker: 'Docker', wslc: 'WSLC · Linux 微信' }[runtime] ?? runtime
     byId('description').textContent =
-      runtime === 'mock' ? '当前仅模拟实例启停，不会启动微信。' : '停止实例会清除容器内的微信数据。控制台暂不支持扫码登录和画面预览。'
+      runtime === 'mock' ? '当前仅模拟实例启停，不会启动微信。' : '启动后，在「详情与登录」中扫码。停止实例会清除容器内的微信数据。'
     byId('add').disabled = false
     byId('count').textContent =
       '全部实例 · ' + items.length + '　运行中 · ' + items.filter((i) => i.state === 'RUNNING').length

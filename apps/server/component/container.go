@@ -10,10 +10,10 @@ import (
 	"webridge/apps/server/common/types"
 )
 
-func newRuntime(mode string) (container.Runtime, error) {
+func newRuntime(mode, workerAPIKey string) (container.Runtime, error) {
 	switch mode {
 	case "wslc":
-		return container.NewWSLC(), nil
+		return container.NewWSLC(workerAPIKey), nil
 	case "docker":
 		return container.NewDocker(), nil
 	default:

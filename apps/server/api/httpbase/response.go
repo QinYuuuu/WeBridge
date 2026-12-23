@@ -15,8 +15,16 @@ func Respond(w http.ResponseWriter, status int, data any, err error) {
 		switch {
 		case errors.Is(err, types.ErrNotFound):
 			status = http.StatusNotFound
-		case errors.Is(err, types.ErrConflict), errors.Is(err, types.ErrBusy):
+		case errors.Is(err, types.ErrConflict), errors.Is(err, types.ErrBusy), errors.Is(err, types.ErrNotRunning):
 			status = http.StatusConflict
+		case err == types.ErrCaptureBusy:
+			status = http.StatusTooManyRequests
+		case err == types.ErrWorkerTimeout:
+			status = http.StatusGatewayTimeout
+		case err == types.ErrWorkerUnauthorized, err == types.ErrWorkerInvalidResponse:
+			status = http.StatusBadGateway
+		case err == types.ErrPreviewDisabled, err == types.ErrWorkerUnavailable, err == types.ErrFrameUnavailable:
+			status = http.StatusServiceUnavailable
 		case errors.Is(err, types.ErrInvalid):
 			status = http.StatusBadRequest
 		default:

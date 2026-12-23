@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
 	"image/png"
 	"io"
 	"mime"
@@ -14,21 +15,24 @@ import (
 	"strings"
 	"time"
 
+	"github.com/makiuchi-d/gozxing"
+	"github.com/makiuchi-d/gozxing/qrcode"
+
 	"webridge/apps/server/common/types"
 )
 
 type Client interface {
 	Health(context.Context) error
 	Status(context.Context) (types.WeChatStatus, error)
-	Frame(context.Context) ([]byte, error)
+	Frame(context.Context) (*types.PreviewFrame, error)
 }
 
 var (
-	ErrUnavailable      = errors.New("WORKER_UNAVAILABLE")
-	ErrUnauthorized     = errors.New("WORKER_UNAUTHORIZED")
-	ErrBusy             = errors.New("CAPTURE_BUSY")
-	ErrFrameUnavailable = errors.New("FRAME_UNAVAILABLE")
-	ErrInvalidResponse  = errors.New("WORKER_INVALID_RESPONSE")
+	ErrUnavailable      = types.ErrWorkerUnavailable
+	ErrUnauthorized     = types.ErrWorkerUnauthorized
+	ErrBusy             = types.ErrCaptureBusy
+	ErrFrameUnavailable = types.ErrFrameUnavailable
+	ErrInvalidResponse  = types.ErrWorkerInvalidResponse
 )
 
 // Never send the shared key through an environment proxy or to a redirect.
@@ -95,7 +99,7 @@ func (c *client) Status(ctx context.Context) (types.WeChatStatus, error) {
 	}
 }
 
-func (c *client) Frame(ctx context.Context) ([]byte, error) {
+func (c *client) Frame(ctx context.Context) (*types.PreviewFrame, error) {
 	data, err := c.get(ctx, "/v1/wechat/frame", "image/png", 17<<20)
 	if err != nil {
 		return nil, err
@@ -105,10 +109,33 @@ func (c *client) Frame(ctx context.Context) ([]byte, error) {
 	if err != nil || cfg.Width > 4096 || cfg.Height > 4096 || cfg.Width*cfg.Height > 4<<20 {
 		return nil, ErrInvalidResponse
 	}
-	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
 		return nil, ErrInvalidResponse
 	}
-	return data, nil
+	return &types.PreviewFrame{PNG: data, LoginQR: hasLoginQR(img)}, nil
+}
+
+// Only report a visual hint. Never navigate to, log or return the QR payload.
+func hasLoginQR(img image.Image) bool {
+	// Skip large chat windows. A missed code still remains visible in the PNG.
+	if img.Bounds().Dx() > 640 || img.Bounds().Dy() > 800 {
+		return false
+	}
+	bitmap, err := gozxing.NewBinaryBitmapFromImage(img)
+	if err != nil {
+		return false
+	}
+	result, err := qrcode.NewQRCodeReader().Decode(bitmap, nil)
+	if err != nil {
+		return false
+	}
+	for _, prefix := range []string{"http://weixin.qq.com/x/", "https://weixin.qq.com/x/"} {
+		if code, ok := strings.CutPrefix(result.GetText(), prefix); ok && code != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *client) get(ctx context.Context, path, media string, limit int64) ([]byte, error) {

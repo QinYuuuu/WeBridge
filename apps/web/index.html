@@ -68,5 +68,57 @@
         </div>
       </form>
     </dialog>
+    <dialog id="details" aria-labelledby="instance-title">
+      <div class="panel-head">
+        <div>
+          <h2 id="instance-title"></h2>
+          <code id="instance-id"></code>
+        </div>
+        <button id="dismiss" aria-label="关闭详情">关闭</button>
+      </div>
+      <div class="workspace">
+        <div class="viewer">
+          <div class="stage">
+            <div id="image"></div>
+            <div id="placeholder">
+              <svg viewBox="0 0 64 64" width="52" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" aria-hidden="true">
+                <rect x="6" y="6" width="20" height="20" rx="3"/><rect x="38" y="6" width="20" height="20" rx="3"/><rect x="6" y="38" width="20" height="20" rx="3"/>
+                <path d="M16 13v6m32-6v6M16 45v6M38 38h9v9h11m-20 0v11h9m11-20v3m0 12v5"/>
+              </svg>
+              <h3 id="stage-title">微信窗口预览</h3>
+              <p id="stage-note">登录后可能显示聊天内容，请注意周围环境。</p>
+            </div>
+          </div>
+          <div class="viewer-bar">
+            <span id="preview-state" role="status">未开启预览</span>
+            <button id="toggle-preview" class="primary" disabled>开启预览</button>
+          </div>
+        </div>
+        <aside>
+          <h3>实例详情</h3>
+          <dl>
+            <dt>实例状态</dt><dd id="lifecycle"></dd>
+            <dt>运行时间</dt><dd id="uptime"></dd>
+            <dt>微信进程</dt><dd id="process"></dd>
+            <dt>微信窗口</dt><dd id="window"></dd>
+            <dt>登录状态</dt><dd id="login"></dd>
+          </dl>
+          <p class="fault" id="detail-error" role="alert" hidden></p>
+          <div class="guide">
+            <h3>扫码登录</h3>
+            <ol>
+              <li>用手机微信扫描预览中的二维码。</li>
+              <li>在手机上核对设备并确认登录。</li>
+              <li>等待主窗口出现，核对当前账号。</li>
+            </ol>
+            <div id="account-check" hidden>
+              <label><input type="checkbox" id="checked-account" /> 我已核对主窗口中的账号</label>
+              <p>仅在本次预览中标记，不会授予操作权限。</p>
+            </div>
+            <p>预览为只读。关闭预览不会退出微信。</p>
+          </div>
+        </aside>
+      </div>
+    </dialog>
   </body>
 </html>

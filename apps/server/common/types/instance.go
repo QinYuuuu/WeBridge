@@ -1,6 +1,20 @@
 package types
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
+
+type Preview struct {
+	ID         string    `json:"preview_id"`
+	Generation int       `json:"session_generation"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+type PreviewFrame struct {
+	PNG     []byte
+	LoginQR bool
+}
 
 type Instance struct {
 	ID           string        `json:"instance_id"`
@@ -44,10 +58,18 @@ type Operation struct {
 }
 
 var (
-	ErrNotFound = errors.New("RESOURCE_NOT_FOUND")
-	ErrInvalid  = errors.New("BAD_INPUT")
-	ErrConflict = errors.New("IDEMPOTENCY_CONFLICT")
-	ErrBusy     = errors.New("INSTANCE_BUSY")
+	ErrNotFound              = errors.New("RESOURCE_NOT_FOUND")
+	ErrInvalid               = errors.New("BAD_INPUT")
+	ErrConflict              = errors.New("IDEMPOTENCY_CONFLICT")
+	ErrBusy                  = errors.New("INSTANCE_BUSY")
+	ErrPreviewDisabled       = errors.New("PREVIEW_DISABLED")
+	ErrNotRunning            = errors.New("INSTANCE_NOT_RUNNING")
+	ErrWorkerTimeout         = errors.New("WORKER_TIMEOUT")
+	ErrWorkerUnavailable     = errors.New("WORKER_UNAVAILABLE")
+	ErrWorkerUnauthorized    = errors.New("WORKER_UNAUTHORIZED")
+	ErrCaptureBusy           = errors.New("CAPTURE_BUSY")
+	ErrFrameUnavailable      = errors.New("FRAME_UNAVAILABLE")
+	ErrWorkerInvalidResponse = errors.New("WORKER_INVALID_RESPONSE")
 )
 
 type Observation struct {

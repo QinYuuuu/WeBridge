@@ -3,7 +3,6 @@ package container
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -11,11 +10,11 @@ import (
 
 const workerImage = "webridge/wechat:local"
 
-type wslc struct{}
+type wslc struct{ apiKey string }
 
 // NewWSLC uses the native WSL container CLI and its image store.
-func NewWSLC() Runtime {
-	return &wslc{}
+func NewWSLC(apiKey string) Runtime {
+	return &wslc{apiKey: apiKey}
 }
 
 func runWSLC(ctx context.Context, args ...string) (string, error) {
@@ -83,7 +82,7 @@ func parseInspect(data, id string, spec Spec) (State, error) {
 	}, nil
 }
 
-func (*wslc) Start(ctx context.Context, spec Spec) error {
+func (w *wslc) Start(ctx context.Context, spec Spec) error {
 	if _, err := runWSLC(ctx, "image", "inspect", workerImage); err != nil {
 		return ErrImageUnavailable
 	}
@@ -92,12 +91,13 @@ func (*wslc) Start(ctx context.Context, spec Spec) error {
 		"--label", "webridge.instance=" + spec.InstanceID,
 		"--memory", "1g", "--shm-size", "256m", "--cpus", "1",
 	}
-	if strings.TrimSpace(os.Getenv("WEBRIDGE_API_KEY")) != "" {
-		// WSLC inherits the value by name. Keep it out of command arguments.
+	if w.apiKey != "" {
 		args = append(args, "--env", "WEBRIDGE_API_KEY", "--publish", "127.0.0.1::18080")
 	}
-	_, err := runWSLC(ctx, append(args, workerImage)...)
-	return err
+	cmd := exec.CommandContext(ctx, "wslc.exe", append(args, workerImage)...)
+	// Only the launch subprocess needs the key. Keep it out of command arguments.
+	cmd.Env = append(cmd.Environ(), "WEBRIDGE_API_KEY="+w.apiKey)
+	return cmd.Run()
 }
 
 // Remove only the inspected container.

@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"context"
 	"image/png"
-	"path/filepath"
+	"os"
 	"testing"
 	"time"
 
@@ -17,14 +17,18 @@ import (
 	"webridge/apps/server/builder/container"
 	"webridge/apps/server/builder/worker"
 	"webridge/apps/server/common/config"
+	"webridge/apps/server/common/types"
 	"webridge/apps/server/component"
 )
 
 // Run explicitly with a local webridge/wechat:local image. No frame is saved.
 func TestWSLCWorker(t *testing.T) {
 	key := uuid.NewString()
-	t.Setenv("WEBRIDGE_API_KEY", key)
-	cfg := &config.Config{Runtime: "wslc", DBPath: filepath.Join(t.TempDir(), "instances.db")}
+	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_API_KEY", "ignored-host-key")
+	require.NoError(t, os.WriteFile("config.toml", []byte("WEBRIDGE_API_KEY = '"+key+"'\n"), 0600))
+	cfg, err := config.Load()
+	require.NoError(t, err)
 	ctx := t.Context()
 	initial, err := component.NewInstanceComponent(cfg)
 	require.NoError(t, err)
@@ -37,7 +41,7 @@ func TestWSLCWorker(t *testing.T) {
 	// Reopen the same SQLite file to recover the pending start.
 	c, err := component.NewInstanceComponent(cfg)
 	require.NoError(t, err)
-	rt := container.NewWSLC()
+	rt := container.NewWSLC(cfg.WorkerAPIKey)
 	spec := container.Spec{InstanceID: instance.ID}
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -45,6 +49,8 @@ func TestWSLCWorker(t *testing.T) {
 		require.NoError(t, rt.Stop(cleanup, spec))
 	})
 	runController(t, c)
+	token := uuid.NewString()
+	var oldPreview string
 	for generation := 1; generation <= 2; generation++ {
 		if generation > 1 {
 			start, err = c.Submit(ctx, instance.ID, "start", uuid.NewString())
@@ -63,17 +69,25 @@ func TestWSLCWorker(t *testing.T) {
 		require.Equal(t, detail.Boot, state.BootID)
 		client := worker.NewClient(state.WorkerPort, key)
 		require.NoError(t, client.Health(ctx))
+		if oldPreview != "" {
+			_, err := c.PreviewFrame(ctx, instance.ID, oldPreview, token)
+			require.ErrorIs(t, err, types.ErrNotFound)
+		}
+		preview, err := c.OpenPreview(ctx, instance.ID, token, uuid.NewString())
+		require.NoError(t, err)
+		oldPreview = preview.ID
 		require.EventuallyWithT(t, func(check *assert.CollectT) {
 			status, err := client.Status(ctx)
 			require.NoError(check, err)
 			require.True(check, status.WindowReady)
-			frame, err := client.Frame(ctx)
+			frame, err := c.PreviewFrame(ctx, instance.ID, preview.ID, token)
 			require.NoError(check, err)
-			cfg, err := png.DecodeConfig(bytes.NewReader(frame))
+			require.True(check, frame.LoginQR, "expected a fresh login QR")
+			cfg, err := png.DecodeConfig(bytes.NewReader(frame.PNG))
 			require.NoError(check, err)
 			require.EqualValues(check, status.Window.Width, cfg.Width)
 			require.EqualValues(check, status.Window.Height, cfg.Height)
-		}, 10*time.Second, 300*time.Millisecond)
+		}, 20*time.Second, 300*time.Millisecond)
 		stop, err := c.Submit(ctx, instance.ID, "stop", uuid.NewString())
 		require.NoError(t, err)
 		require.Equal(t, "SUCCEEDED", waitForOperation(t, c, stop.ID).Status)
@@ -81,5 +95,7 @@ func TestWSLCWorker(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "STOPPED", stopped.State)
 		require.Nil(t, stopped.WeChat)
+		_, err = c.PreviewFrame(ctx, instance.ID, preview.ID, token)
+		require.ErrorIs(t, err, types.ErrNotFound)
 	}
 }

@@ -3,7 +3,6 @@ package component
 import (
 	"context"
 	"log"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +23,9 @@ type InstanceComponent interface {
 	List(ctx context.Context) ([]types.Instance, error)
 	Operation(ctx context.Context, id string) (types.Operation, error)
 	Submit(ctx context.Context, id, kind, key string) (types.Operation, error)
+	OpenPreview(ctx context.Context, id, token, key string) (types.Preview, error)
+	PreviewFrame(ctx context.Context, id, preview, token string) (*types.PreviewFrame, error)
+	ClosePreview(id, preview, token string) error
 	Run(ctx context.Context)
 	Close() error
 }
@@ -35,10 +37,12 @@ type instanceComponentImpl struct {
 	runtime       container.Runtime
 	clientForPort func(uint16) worker.Client
 	wake          chan struct{}
+	previews      previewStore
 }
 
 func NewInstanceComponent(cfg *config.Config) (InstanceComponent, error) {
-	rt, err := newRuntime(cfg.Runtime)
+	key := strings.TrimSpace(cfg.WorkerAPIKey)
+	rt, err := newRuntime(cfg.Runtime, key)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +54,7 @@ func NewInstanceComponent(cfg *config.Config) (InstanceComponent, error) {
 	if err != nil {
 		return nil, err
 	}
-	if key := strings.TrimSpace(os.Getenv("WEBRIDGE_API_KEY")); key != "" {
+	if key != "" {
 		c.clientForPort = func(port uint16) worker.Client { return worker.NewClient(port, key) }
 	}
 	return c, nil
@@ -163,6 +167,9 @@ func (c *instanceComponentImpl) Submit(ctx context.Context, id, kind, key string
 		return types.Operation{}, err
 	}
 	if op.Status == "QUEUED" {
+		if kind == "stop" {
+			c.previews.purge(id)
+		}
 		select {
 		case c.wake <- struct{}{}:
 		default:
@@ -249,6 +256,7 @@ func (c *instanceComponentImpl) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			c.previews.purge("")
 			collect(false, true)
 		case <-c.wake:
 			collect(false, false)

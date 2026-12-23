@@ -34,7 +34,11 @@ func TestInstanceConsole(t *testing.T) {
 	})
 	c, err := component.NewTestInstanceComponent(runtime)
 	require.NoError(t, err)
-	api := router.NewWithHandler(handler.NewInstanceHandlerWithComponent(c, "mock"))
+	runBrowser(t, c, "mock")
+}
+
+func runBrowser(t *testing.T, c component.InstanceComponent, mode string) {
+	api := router.NewWithHandler(handler.NewInstanceHandlerWithComponent(c, mode))
 	defer api.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -43,7 +47,7 @@ func TestInstanceConsole(t *testing.T) {
 	server := httptest.NewServer(api)
 	defer server.Close()
 	cmd := exec.CommandContext(ctx, "node", "--import", "tsx", "browser.ts")
-	cmd.Env = append(os.Environ(), "WEBRIDGE_TEST_URL="+server.URL)
+	cmd.Env = append(os.Environ(), "WEBRIDGE_TEST_URL="+server.URL, "WEBRIDGE_TEST_RUNTIME="+mode)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	require.NoError(t, cmd.Run())
 }
