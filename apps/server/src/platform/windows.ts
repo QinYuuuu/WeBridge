@@ -1,8 +1,8 @@
 import { join, win32 } from 'node:path'
 import koffi from 'koffi'
-import type { WeChatWindowState } from './desktop.ts'
-import { loginState } from './login-state.ts'
-import { focusLogin, isLogin, visibleControls, windowClass, withAutomation } from './uia.ts'
+import type { DesktopMode, DesktopResult, Frame, PreviewTarget } from './desktop.ts'
+import { windowFrame } from './window-frame.ts'
+import { focusLogin, isLogin, inspectLogin, windowClass, withAutomation } from './uia.ts'
 
 const system = join(process.env.SystemRoot!, 'System32')
 const kernel = koffi.load(join(system, 'kernel32.dll'))
@@ -31,6 +31,9 @@ const owner = user.func('uint32_t __stdcall GetWindowThreadProcessId(void *, _Ou
 const minimized = user.func('int __stdcall IsIconic(void *)')
 const show = user.func('int __stdcall ShowWindowAsync(void *, int)')
 const foreground = user.func('int __stdcall SetForegroundWindow(void *)')
+const related = user.func('void * __stdcall GetWindow(void *, uint32_t)')
+const nativeClass = user.func('int __stdcall GetClassNameW(void *, void *, int)')
+const times = kernel.func('int __stdcall GetProcessTimes(void *, void *, void *, void *, void *)')
 
 function clientIds() {
   const session = [0],
@@ -54,16 +57,20 @@ function clientIds() {
   return ids
 }
 
-function matchesExecutable(pid: number, exe: string) {
+function clientStart(pid: number, exe: string) {
   const handle = open(0x1000, 0, pid) // PROCESS_QUERY_LIMITED_INFORMATION
-  if (!handle) return false
+  if (!handle) return
   try {
     const size = [32768]
     const buffer = Buffer.alloc(size[0] * 2)
-    return (
-      imageName(handle, 0, buffer, size) &&
-      win32.normalize(buffer.toString('utf16le', 0, size[0] * 2)).toLowerCase() === exe.toLowerCase()
+    if (
+      !imageName(handle, 0, buffer, size) ||
+      win32.normalize(buffer.toString('utf16le', 0, size[0] * 2)).toLowerCase() !== exe.toLowerCase()
     )
+      return
+    const created = Buffer.alloc(8)
+    if (times(handle, created, Buffer.alloc(8), Buffer.alloc(8), Buffer.alloc(8)))
+      return created.readBigUInt64LE().toString()
   } finally {
     close(handle)
   }
@@ -77,10 +84,40 @@ function windows(ids: Set<number>, exe: string) {
     return 1
   }, 0)
   if (!ok) throw new Error('Cannot enumerate windows')
-  return result.filter((entry) => matchesExecutable(entry.pid, exe))
+  return result.filter((entry) => clientStart(entry.pid, exe))
 }
 
-export function inspectWindows(exe: string, mode: 'launch' | 'status'): WeChatWindowState {
+function primaryWindow(hwnd: bigint) {
+  if (related(hwnd, 4)) return false // GW_OWNER excludes popups
+  const name = Buffer.alloc(256)
+  const length = nativeClass(hwnd, name, 128)
+  return /^(Qt\d+QWindowIcon|WeChatMainWndForPC|WeChatLoginWndForPC|mmui::(Main|Login)Window)$/.test(
+    name.toString('utf16le', 0, length * 2),
+  )
+}
+
+export function listTargets(exe: string): PreviewTarget[] {
+  const targets = new Map<number, PreviewTarget>()
+  for (const { hwnd, pid } of windows(clientIds(), exe)) {
+    if (!primaryWindow(hwnd)) continue
+    const created = clientStart(pid, exe)
+    if (created) targets.set(pid, { pid, created })
+  }
+  return [...targets.values()]
+}
+
+export function readFrame(exe: string, { pid, created }: PreviewTarget): Frame {
+  if (!clientIds().has(pid) || clientStart(pid, exe) !== created) return 'EXITED'
+  // The login and main windows can have different handles. Never follow a different process.
+  const candidates = windows(new Set([pid]), exe).filter(({ hwnd }) => primaryWindow(hwnd))
+  if (candidates.length !== 1 || minimized(candidates[0].hwnd)) return 'WAITING'
+  const { hwnd } = candidates[0]
+  const current = [0]
+  const selected = () => !!owner(hwnd, current) && current[0] === pid && clientStart(pid, exe) === created
+  return windowFrame(hwnd, selected) ?? 'UNAVAILABLE'
+}
+
+export function inspectWindows(exe: string, mode: DesktopMode): DesktopResult {
   // Any same-session client prevents a duplicate launch, even if its window is hidden.
   const ids = clientIds()
   if (!ids.size) return 'NOT_RUNNING'
@@ -95,13 +132,16 @@ export function inspectWindows(exe: string, mode: 'launch' | 'status'): WeChatWi
       if (!known.length) return 'UNKNOWN'
       const { hwnd, pid, name } = known[0]
       if (!isLogin(name)) return 'MAIN_WINDOW'
-      if (mode === 'launch') {
+      // Returning to the browser to click "direct login" can deactivate WeChat.
+      if (mode === 'launch' || mode === 'login') {
         if (minimized(hwnd)) show(hwnd, 9) // SW_RESTORE
         foreground(hwnd)
+      }
+      if (mode === 'launch') {
         focusLogin(client, hwnd, pid)
         return 'LOGIN_WINDOW'
       }
-      return loginState(visibleControls(client, hwnd, pid))
+      return inspectLogin(client, hwnd, pid, mode === 'login')
     })
   } catch {
     // The window may disappear while the client is switching screens.

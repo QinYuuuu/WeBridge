@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>WeBridge · 微信扫码登录</title>
+    <title>WeBridge · 微信登录</title>
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/app.js"></script>
   </head>
@@ -29,8 +29,8 @@
       <section class="login">
         <div class="controls">
           <div class="eyebrow">WINDOWS &nbsp; / &nbsp; 本机微信</div>
-          <h1>微信扫码登录</h1>
-          <p>在这台电脑上打开微信，将登录窗口显示在网页中，再用手机微信扫一扫。</p>
+          <h1>微信登录</h1>
+          <p>使用这台电脑上已保存的微信账号直接登录，或用手机微信扫码登录。</p>
           <form id="connect">
             <label for="key">本机连接密钥</label>
             <input id="key" type="password" autocomplete="off" placeholder="输入本机连接密钥" required />
@@ -39,8 +39,16 @@
           </form>
           <div id="actions" hidden>
             <p id="launch-status" role="status"></p>
-            <button id="preview" type="button" class="primary" hidden>选择微信窗口</button>
-            <button id="launch" type="button" class="primary">扫码登录</button>
+            <button id="direct" type="button" class="primary" hidden>直接登录</button>
+            <button id="launch" type="button" class="primary">打开微信</button>
+            <div class="sharing">
+              <p class="hint">选定进程后持续预览，登录后可能显示聊天内容。切换标签页不会停止预览。</p>
+              <button id="processes" type="button">选择微信进程</button>
+              <div id="sources" hidden></div>
+              <button id="preview" type="button">仅共享一个窗口</button>
+              <p id="preview-status" role="status"></p>
+              <button id="stop-preview" type="button" hidden>停止预览</button>
+            </div>
           </div>
           <p id="alert" role="alert" hidden></p>
         </div>
@@ -74,7 +82,7 @@
               </g>
             </svg>
             <h2 id="step">连接本机</h2>
-            <p id="hint">连接后可在此预览微信登录窗口。</p>
+            <p id="hint">连接后可选择微信进程持续预览。</p>
           </div>
           <video
             id="window"
@@ -85,9 +93,10 @@
             aria-label="所选窗口的本机实时预览"
             hidden
           ></video>
+          <canvas id="frame" aria-label="所选微信进程的实时预览" hidden></canvas>
         </div>
       </section>
-      <footer>画面仅在当前网页预览，不上传或保存。请在手机上核对登录设备后再确认。</footer>
+      <footer>画面仅在本机传输，不保存。停止预览或关闭页面即可结束共享。</footer>
     </main>
   </body>
 </html>
