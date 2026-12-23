@@ -37,7 +37,9 @@
 | --- | --- |
 | `apps/server/src/http.ts` | 保留现有鉴权和并发合并，将启动结果转换为 HTTP 响应 |
 | `apps/server/src/wechat.ts` | 保留统一入口，按服务端平台分派，定义启动结果和错误 |
-| `apps/server/src/platform/windows.ts` | 迁入现有 PowerShell 进程检查、配置路径校验及直接启动逻辑 |
+| `apps/server/src/platform/desktop.ts` | 串行调度 Windows 检测，在独立的 Node.js 子进程中执行原生调用。单次超时 8 秒，空闲 15 秒后退出 |
+| `apps/server/src/platform/windows.ts` | 通过 Koffi 调用 Win32，检查同一桌面会话的微信进程、可执行文件路径和可见窗口 |
+| `apps/server/src/platform/uia.ts` | 通过 Windows UI Automation 识别窗口、聚焦登录页并读取可见登录控件。仅向服务端返回窗口状态 |
 | `apps/server/src/platform/linux.ts` | 识别当前用户的微信进程，校验配置路径，检查显示环境及依赖，启动并验证 |
 | `apps/web/app.js` 与 `index.html` | 使用跨平台文案，根据服务端返回结果区分桌面、虚拟显示和未知显示 |
 

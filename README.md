@@ -37,7 +37,7 @@ Keep the service on 127.0.0.1, avoid port forwarding and keep the key out of URL
 4. Check that the preview shows your own WeChat login window. Scan the code **in the browser preview** and verify the device on your phone before confirming. Refresh expired codes in WeChat and select the window again.
 5. “停止预览” stops sharing. “停止检测” also stops polling. Use WeChat to cancel sign-in, verify the account or sign out.
 
-Polling runs for up to three minutes. The preview stops when the page detects a change away from the QR screen, loses the connection or closes. Windows UI Automation support varies by client version and detection can lag. A main window cannot verify account identity.
+Polling runs for up to three minutes. The preview stops when the page detects a change away from the QR screen, loses the connection or closes. Node.js launches WeChat directly and uses Koffi to call Win32 and Windows UI Automation without a PowerShell script. Detection varies by client version. A main window cannot verify account identity.
 
 ## Local endpoints
 
