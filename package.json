@@ -1,0 +1,29 @@
+{
+  "name": "webridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "npm run start -w @webridge/server",
+    "dev": "npm run dev -w @webridge/server",
+    "check": "tsc --noEmit",
+    "test": "tsx --test tests/integration/*.test.ts",
+    "test:web": "tsx tests/e2e/browser.ts",
+    "validate": "tsx scripts/validate.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@webridge/core": "0.1.0",
+    "playwright-core": "^1.66.1",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
+}

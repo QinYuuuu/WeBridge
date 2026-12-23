@@ -1,0 +1,17 @@
+{
+  "name": "@webridge/adapter-mock",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@webridge/contracts": "0.1.0",
+    "@webridge/core": "0.1.0",
+    "pngjs": "^7.0.0",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/pngjs": "^6.0.5",
+    "@types/qrcode": "^1.5.6"
+  }
+}

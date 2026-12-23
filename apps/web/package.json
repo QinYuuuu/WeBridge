@@ -1,0 +1,11 @@
+{
+  "name": "@webridge/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./index.html": "./index.html",
+    "./app.js": "./app.js",
+    "./style.css": "./style.css"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "scope": "L0 mock / static contract checks only",
+  "openapi": "3.1.0",
+  "paths": 20,
+  "schemas": 27,
+  "validated_json_examples": 18,
+  "compatibility_status": "unverified",
+  "production_allowed": false,
+  "real_wechat_tested": false,
+  "real_wmpf_tested": false,
+  "sha256": {
+    "packages/contracts/src/index.ts": "f93f060bf3d67cc290932b7e36a90af1144c9bd58efc3759d059f7558009b651",
+    "packages/contracts/openapi.yaml": "5dff593f0a665615d286b333c14fb17f4459e3b3a8c3ef9f0317c566ca123b0e",
+    "configs/profiles/compatibility.example.json": "20acb5bb09e0ce5d945bc13ba01122f808e0c074ec9724aca88192ce78ec625c"
+  }
+}

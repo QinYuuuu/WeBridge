@@ -1,0 +1,1390 @@
+openapi: 3.1.0
+info:
+  title: WeChat Process Bridge Application API
+  version: 0.1.0
+  description: >-
+    This proposed application API is independent of the official WeChat API.
+    Adapter behavior still requires runtime verification. Only authorized sessions are accessible.
+    The host project's trusted services handle identity, TaskGrant issuance, and device pairing.
+    MCP uses the same application service through a separate protocol.
+servers:
+- url: /
+  description: Same-origin application service. Use HTTPS in production.
+security:
+- BearerAuth: []
+- SessionCookie: []
+tags:
+- name: Sessions
+- name: Login
+- name: Miniapps
+- name: Operations
+- name: Evidence
+- name: Events
+paths:
+  /v1/sessions:
+    post:
+      operationId: sessionCreate
+      tags:
+      - Sessions
+      summary: Create a managed session
+      description: Check consent and access to the worker and profile before creating the resource. Monitor session state and events for worker readiness. Arbitrary PIDs, images, and directories are forbidden.
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '201':
+          description: Success.
+          headers: &id001
+            Cache-Control:
+              description: Prevent shared caches from storing sensitive application responses.
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionSnapshot'
+              example:
+                session_id: session_example
+                session_generation: 3
+                deployment_mode: local_worker
+                worker_ref: worker_example
+                worker_boot_id: boot_example
+                profile_ref: profile_example
+                requested_level: L3
+                verified_level: null
+                lifecycle: CREATING
+                login_state: LOGGED_OUT
+                account_binding_state: UNBOUND
+                runtime_state: STOPPED
+                control_state: PAUSED
+                account_ref: null
+                account_display_label: null
+                compatibility_profile_ref: profile_unverified
+                event_cursor: cursor_example
+                updated_at: '2026-12-22T06:00:00Z'
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+      x-required-actor: human
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionCreate'
+            example:
+              deployment_mode: local_worker
+              worker_ref: worker_example
+              profile_ref: profile_example
+              requested_level: L3
+              consent_ref: consent_example
+  /v1/sessions/{session_id}:
+    get:
+      operationId: sessionGet
+      tags:
+      - Sessions
+      summary: Read a session snapshot
+      description: Return the current state of the authorized session.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: Success.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionSnapshot'
+              example:
+                session_id: session_example
+                session_generation: 3
+                deployment_mode: local_worker
+                worker_ref: worker_example
+                worker_boot_id: boot_example
+                profile_ref: profile_example
+                requested_level: L3
+                verified_level: null
+                lifecycle: ACTIVE
+                login_state: LOGGED_OUT
+                account_binding_state: UNBOUND
+                runtime_state: STOPPED
+                control_state: PAUSED
+                account_ref: null
+                account_display_label: null
+                compatibility_profile_ref: profile_unverified
+                event_cursor: cursor_example
+                updated_at: '2026-12-22T06:00:00Z'
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+  /v1/sessions/{session_id}/capabilities:
+    get:
+      operationId: capabilitiesGet
+      tags:
+      - Sessions
+      summary: Read capability verification status
+      description: Return the capabilities and verification status for this session.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: Success.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CapabilityList'
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+  /v1/sessions/{session_id}/login/attempts:
+    post:
+      operationId: loginBegin
+      tags:
+      - Login
+      summary: Start login or check for an existing login
+      description: This command can change state. If logged in, read the account and wait for human confirmation without issuing a QR code. Agents may request login within their grant but cannot confirm an account.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: Accepted. Query the operation to determine whether the client action succeeded.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+              example: &id003
+                operation_id: operation_example
+                session_id: session_example
+                session_generation: 3
+                kind: login.begin
+                status: QUEUED
+                effect: none
+                created_at: '2026-12-22T06:00:00Z'
+                updated_at: '2026-12-22T06:00:00Z'
+                result: null
+                error: null
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerationCommand'
+            example:
+              session_generation: 3
+  /v1/sessions/{session_id}/login/challenge:
+    get:
+      operationId: loginChallengeGet
+      tags:
+      - Login
+      summary: Read cached QR challenge metadata
+      description: Read only from the cache. Never invoke the refresh method. If no challenge exists, return a structured error without generating a mock code.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: Success.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginChallengeMetadata'
+              example:
+                challenge_id: challenge_example
+                attempt_id: attempt_example
+                session_id: session_example
+                session_generation: 3
+                revision: 2
+                issued_at: '2026-12-22T06:00:00Z'
+                provider_expires_at: null
+                display_until: '2026-12-22T06:02:00Z'
+                render_path: /v1/sessions/session_example/login/challenge/image?session_generation=3&revision=2
+                status: active
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+  /v1/sessions/{session_id}/login/challenge/image:
+    get:
+      operationId: loginChallengeImageGet
+      tags:
+      - Login
+      summary: Fetch the QR PNG for a specific generation and revision
+      description: Check session ownership, disable caching, and serve only the current challenge. Return 410 for stale generations, stale revisions, or expired challenges. Never refresh on read.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - name: session_generation
+        in: query
+        required: true
+        schema: &id002
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+      - name: revision
+        in: query
+        required: true
+        schema: *id002
+      responses:
+        '200':
+          description: QR image for an authenticated request.
+          headers: *id001
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+  /v1/sessions/{session_id}/login/challenge/refresh:
+    post:
+      operationId: loginChallengeRefresh
+      tags:
+      - Login
+      summary: Refresh the QR challenge explicitly
+      description: Check the generation and revision under the session lock. Dispatch at most once per idempotency key. Repeated GET requests must never trigger this command.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: Accepted. Query the operation to determine whether the client action succeeded.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+              example:
+                operation_id: operation_example
+                session_id: session_example
+                session_generation: 3
+                kind: login.refresh
+                status: QUEUED
+                effect: none
+                created_at: '2026-12-22T06:00:00Z'
+                updated_at: '2026-12-22T06:00:00Z'
+                result: null
+                error: null
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChallengeRefresh'
+            example:
+              session_generation: 3
+              expected_revision: 2
+  /v1/sessions/{session_id}/account-confirmations:
+    post:
+      operationId: accountConfirm
+      tags:
+      - Login
+      summary: Confirm the current account binding as a human user
+      description: Compare the observed account with expected_account_ref. Confirmation grants no general task permissions. Agents cannot submit this request.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Success.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionSnapshot'
+              example:
+                session_id: session_example
+                session_generation: 3
+                deployment_mode: local_worker
+                worker_ref: worker_example
+                worker_boot_id: boot_example
+                profile_ref: profile_example
+                requested_level: L3
+                verified_level: null
+                lifecycle: ACTIVE
+                login_state: LOGGED_IN
+                account_binding_state: BOUND
+                runtime_state: STOPPED
+                control_state: PAUSED
+                account_ref: account_example
+                account_display_label: Test account
+                compatibility_profile_ref: profile_unverified
+                event_cursor: cursor_example
+                updated_at: '2026-12-22T06:00:00Z'
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+      x-required-actor: human
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountConfirmation'
+  /v1/sessions/{session_id}/miniapps:
+    get:
+      operationId: miniappList
+      tags:
+      - Miniapps
+      summary: List candidate runtimes for the session
+      description: Return only candidate runtimes owned by this session.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: Success.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TargetList'
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+  /v1/sessions/{session_id}/miniapps/open:
+    post:
+      operationId: miniappOpen
+      tags:
+      - Miniapps
+      summary: Open an approved Mini Program
+      description: Requires verified miniapp.open support and a valid task grant. Return 422 if unavailable. Never fall back to GUI automation.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: Accepted. Query the operation to determine whether the client action succeeded.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+              example:
+                operation_id: operation_example
+                session_id: session_example
+                session_generation: 3
+                kind: miniapp.open
+                status: QUEUED
+                effect: none
+                created_at: '2026-12-22T06:00:00Z'
+                updated_at: '2026-12-22T06:00:00Z'
+                result: null
+                error: null
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MiniappOpen'
+  /v1/sessions/{session_id}/miniapps/bind:
+    post:
+      operationId: miniappBind
+      tags:
+      - Miniapps
+      summary: Verify and bind a specific target
+      description: Check the AppID, account, runtime, and session generation. Return a server-generated target_ref. Never default to the most recent target.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Success.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TargetBinding'
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MiniappBind'
+  /v1/sessions/{session_id}/actions:
+    post:
+      operationId: actionSubmit
+      tags:
+      - Operations
+      summary: Submit an approved recipe
+      description: Check the caller, TaskGrant, target generation, recipe digest, and input schema. The worker rechecks authorization before execution. Never automatically replay UNKNOWN_EFFECT operations.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: Accepted. Query the operation to determine whether the client action succeeded.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+              example:
+                operation_id: operation_example
+                session_id: session_example
+                session_generation: 3
+                kind: recipe.execute
+                status: QUEUED
+                effect: none
+                created_at: '2026-12-22T06:00:00Z'
+                updated_at: '2026-12-22T06:00:00Z'
+                result: null
+                error: null
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActionSubmit'
+            example:
+              session_generation: 3
+              target_ref: target_example
+              target_generation: 2
+              grant_ref: grant_example
+              recipe_id: miniapp.inspect_basic
+              recipe_version: '1'
+              inputs: {}
+              timeout_ms: 10000
+  /v1/operations/{operation_id}:
+    get:
+      operationId: operationGet
+      tags:
+      - Operations
+      summary: Read operation status
+      description: Check access through the session that owns the operation. An operation ID alone grants no access.
+      parameters:
+      - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Success.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+              example: *id003
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+  /v1/operations/{operation_id}/cancel:
+    post:
+      operationId: operationCancel
+      tags:
+      - Operations
+      summary: Request cancellation of remaining steps
+      description: Stop remaining steps where possible. Cancellation cannot roll back external effects. Preserve completed and uncertain outcomes without marking them CANCELLED.
+      parameters:
+      - $ref: '#/components/parameters/OperationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: Accepted. Query the operation to determine whether the client action succeeded.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+              example:
+                operation_id: operation_example
+                session_id: session_example
+                session_generation: 3
+                kind: login.begin
+                status: CANCEL_REQUESTED
+                effect: none
+                created_at: '2026-12-22T06:00:00Z'
+                updated_at: '2026-12-22T06:00:00Z'
+                result: null
+                error: null
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancellationRequest'
+            example:
+              reason: User cancelled the task
+  /v1/evidence/{evidence_id}:
+    get:
+      operationId: evidenceGet
+      tags:
+      - Evidence
+      summary: Read evidence metadata
+      description: Independently check the owning session, task, and field-level access. Allow only redacted evidence by default.
+      parameters:
+      - $ref: '#/components/parameters/EvidenceId'
+      responses:
+        '200':
+          description: Success.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceMetadata'
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+  /v1/evidence/{evidence_id}/content:
+    get:
+      operationId: evidenceContentGet
+      tags:
+      - Evidence
+      summary: Read authorized evidence content
+      description: Stream evidence within the task budget. Keep storage paths and public download links private. Raw authentication fields require separate approval.
+      parameters:
+      - $ref: '#/components/parameters/EvidenceId'
+      responses:
+        '200':
+          description: Evidence content with the media type specified in its metadata.
+          headers: *id001
+          content:
+            application/json:
+              schema: {}
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+  /v1/sessions/{session_id}/events:
+    get:
+      operationId: sessionEvents
+      tags:
+      - Events
+      summary: Subscribe to session events over SSE
+      description: Delivery is at least once. Deduplicate by event_id. An invalid cursor triggers a conflict and requires a new snapshot. Close the stream when authorization expires. Events exclude QR secrets.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 512
+      - name: Last-Event-ID
+        in: header
+        required: false
+        schema:
+          type: string
+          maxLength: 512
+        description: If cursor is also present, both values must match or the server returns 400.
+      responses:
+        '200':
+          description: Each SSE data field contains a JSON SessionEvent.
+          headers: *id001
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: 'id: event_example
+
+                event: session.updated
+
+                data: {"event_id":"event_example","session_id":"session_example","session_generation":3,"sequence":1,"occurred_at":"2026-12-22T06:00:00Z","observed_at":"2026-12-22T06:00:00Z","type":"session.updated","data":{}}
+
+
+                '
+              x-event-schema:
+                $ref: '#/components/schemas/SessionEvent'
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+  /v1/sessions/{session_id}/control:
+    post:
+      operationId: sessionControl
+      tags:
+      - Sessions
+      summary: Pause, resume, or revoke automation control
+      description: Persist revocation before notifying the worker. Keep confirmation pending while offline. Resume creates no TaskGrant. Only a human can resume control or revoke account authorization.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: Accepted. Query the operation to determine whether the client action succeeded.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+              example:
+                operation_id: operation_example
+                session_id: session_example
+                session_generation: 3
+                kind: session.control
+                status: QUEUED
+                effect: none
+                created_at: '2026-12-22T06:00:00Z'
+                updated_at: '2026-12-22T06:00:00Z'
+                result: null
+                error: null
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ControlRequest'
+  /v1/sessions/{session_id}/logout:
+    post:
+      operationId: accountLogout
+      tags:
+      - Login
+      summary: Log out of WeChat and verify the outcome
+      description: Requires verified account.logout support and human confirmation. Closing the process cannot confirm logout. Return 422 if unsupported.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: Accepted. Query the operation to determine whether the client action succeeded.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+              example:
+                operation_id: operation_example
+                session_id: session_example
+                session_generation: 3
+                kind: account.logout
+                status: QUEUED
+                effect: none
+                created_at: '2026-12-22T06:00:00Z'
+                updated_at: '2026-12-22T06:00:00Z'
+                result: null
+                error: null
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+      x-required-actor: human
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerationCommand'
+  /v1/sessions/{session_id}/close:
+    post:
+      operationId: sessionClose
+      tags:
+      - Sessions
+      summary: Close the automation session
+      description: Stop new commands and release automation resources without logging out, deleting the profile, or terminating a user-started WeChat instance.
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: Accepted. Query the operation to determine whether the client action succeeded.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+              example:
+                operation_id: operation_example
+                session_id: session_example
+                session_generation: 3
+                kind: session.close
+                status: QUEUED
+                effect: none
+                created_at: '2026-12-22T06:00:00Z'
+                updated_at: '2026-12-22T06:00:00Z'
+                result: null
+                error: null
+        default:
+          $ref: '#/components/responses/Error'
+      x-authorization-required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerationCommand'
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: Validate issuer, audience, subject, scope, and expiration. Reject WeChat cookies and tokens intended for other services.
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: bridge_session
+      description: Same-origin browser session with a secure cookie and CSRF checks on writes.
+  parameters:
+    SessionId:
+      name: session_id
+      in: path
+      required: true
+      schema: &id004
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: ^[A-Za-z0-9][A-Za-z0-9_.:-]*$
+    OperationId:
+      name: operation_id
+      in: path
+      required: true
+      schema: *id004
+    EvidenceId:
+      name: evidence_id
+      in: path
+      required: true
+      schema: *id004
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 200
+      description: Scope the key by principal, session, and operation type. Return 409 without redispatching if the same key has a different request digest.
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: false
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 1024
+      description: Required and validated on all cookie-authenticated writes. Bearer requests do not depend on this field.
+  schemas:
+    DeploymentMode:
+      type: string
+      enum:
+      - local_worker
+      - hosted_worker
+    AutomationLevel:
+      type: string
+      enum:
+      - L0
+      - L1
+      - L2
+      - L3
+    LoginState:
+      type: string
+      enum:
+      - UNKNOWN
+      - LOGGED_OUT
+      - QR_READY
+      - WAITING_PHONE_CONFIRMATION
+      - LOGGED_IN
+      - EXPIRED
+      - ACTION_REQUIRED
+    OperationStatus:
+      type: string
+      enum:
+      - QUEUED
+      - RUNNING
+      - SUCCEEDED
+      - FAILED
+      - CANCEL_REQUESTED
+      - CANCELLED
+      - UNKNOWN_EFFECT
+    EffectStatus:
+      type: string
+      enum:
+      - none
+      - confirmed
+      - unknown
+    CapabilityName:
+      type: string
+      enum:
+      - process.attach
+      - login.qr.issue
+      - login.qr.refresh
+      - login.state.read
+      - account.read
+      - miniapp.open
+      - miniapp.enumerate
+      - miniapp.bind
+      - miniapp.inspect
+      - miniapp.recipe.execute
+      - evidence.network.read
+      - account.logout
+    Fault:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 128
+        message:
+          type: string
+          maxLength: 1024
+        retryable:
+          type: boolean
+        request_id: *id004
+        operation_id: *id004
+      required:
+      - code
+      - message
+      - retryable
+      - request_id
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        error:
+          $ref: '#/components/schemas/Fault'
+      required:
+      - error
+    SessionCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        deployment_mode:
+          $ref: '#/components/schemas/DeploymentMode'
+        worker_ref: *id004
+        profile_ref: *id004
+        requested_level:
+          $ref: '#/components/schemas/AutomationLevel'
+        consent_ref: *id004
+      required:
+      - deployment_mode
+      - worker_ref
+      - profile_ref
+      - requested_level
+      - consent_ref
+      description: Reject tenant_id, user_id, PIDs, and file paths. A trusted user consent flow must issue consent_ref.
+    SessionSnapshot:
+      type: object
+      additionalProperties: false
+      properties:
+        session_id: *id004
+        session_generation: *id002
+        deployment_mode:
+          $ref: '#/components/schemas/DeploymentMode'
+        worker_ref: *id004
+        worker_boot_id: &id005
+          type:
+          - string
+          - 'null'
+          minLength: 1
+          maxLength: 128
+        profile_ref: *id004
+        requested_level:
+          $ref: '#/components/schemas/AutomationLevel'
+        verified_level:
+          anyOf:
+          - $ref: '#/components/schemas/AutomationLevel'
+          - type: 'null'
+        lifecycle:
+          type: string
+          enum:
+          - CREATING
+          - ACTIVE
+          - CLOSING
+          - CLOSED
+          - FAILED
+        login_state:
+          $ref: '#/components/schemas/LoginState'
+        account_binding_state:
+          type: string
+          enum:
+          - UNBOUND
+          - CONFIRMATION_REQUIRED
+          - BOUND
+          - MISMATCH
+        runtime_state:
+          type: string
+          enum:
+          - STOPPED
+          - STARTING
+          - WAITING_MINIAPP
+          - READY
+          - DISCONNECTED
+          - UNSUPPORTED
+          - ERROR
+        control_state:
+          type: string
+          enum:
+          - PAUSED
+          - RUNNING
+          - REVOKED
+        account_ref: *id005
+        account_display_label:
+          type:
+          - string
+          - 'null'
+          maxLength: 256
+        compatibility_profile_ref: *id005
+        event_cursor:
+          type:
+          - string
+          - 'null'
+          maxLength: 512
+        updated_at: &id006
+          type: string
+          format: date-time
+      required:
+      - session_id
+      - session_generation
+      - deployment_mode
+      - worker_ref
+      - worker_boot_id
+      - profile_ref
+      - requested_level
+      - verified_level
+      - lifecycle
+      - login_state
+      - account_binding_state
+      - runtime_state
+      - control_state
+      - account_ref
+      - account_display_label
+      - compatibility_profile_ref
+      - event_cursor
+      - updated_at
+    CapabilityRecord:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          $ref: '#/components/schemas/CapabilityName'
+        status:
+          type: string
+          enum:
+          - verified
+          - unverified
+          - unsupported
+          - degraded
+        compatibility_profile_ref: *id004
+        verified_at: &id007
+          type:
+          - string
+          - 'null'
+          format: date-time
+        evidence_refs:
+          type: array
+          items: *id004
+          maxItems: 100
+        constraints:
+          type: array
+          items:
+            type: string
+            maxLength: 1024
+          maxItems: 100
+        reason:
+          type:
+          - string
+          - 'null'
+          maxLength: 1024
+      required:
+      - name
+      - status
+      - compatibility_profile_ref
+      - verified_at
+      - evidence_refs
+      - constraints
+      - reason
+    CapabilityList:
+      type: object
+      additionalProperties: false
+      properties:
+        session_id: *id004
+        session_generation: *id002
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CapabilityRecord'
+          maxItems: 100
+      required:
+      - session_id
+      - session_generation
+      - items
+    GenerationCommand:
+      type: object
+      additionalProperties: false
+      properties:
+        session_generation: *id002
+      required:
+      - session_generation
+    LoginChallengeMetadata:
+      type: object
+      additionalProperties: false
+      properties:
+        challenge_id: *id004
+        attempt_id: *id004
+        session_id: *id004
+        session_generation: *id002
+        revision: *id002
+        issued_at: *id006
+        provider_expires_at: *id007
+        display_until: *id006
+        render_path:
+          type: string
+          format: uri-reference
+          maxLength: 1024
+        status:
+          type: string
+          enum:
+          - active
+          - expired
+          - consumed
+          - cancelled
+      required:
+      - challenge_id
+      - attempt_id
+      - session_id
+      - session_generation
+      - revision
+      - issued_at
+      - provider_expires_at
+      - display_until
+      - render_path
+      - status
+      description: Excludes the raw QR payload. Set provider_expires_at to null when unknown. The platform uses display_until only to limit display time.
+    ChallengeRefresh:
+      type: object
+      additionalProperties: false
+      properties:
+        session_generation: *id002
+        expected_revision: *id002
+      required:
+      - session_generation
+      - expected_revision
+    AccountConfirmation:
+      type: object
+      additionalProperties: false
+      properties:
+        session_generation: *id002
+        expected_account_ref: *id004
+      required:
+      - session_generation
+      - expected_account_ref
+      description: Only a human platform user can confirm the account. Agents cannot act on their behalf.
+    TargetCandidate:
+      type: object
+      additionalProperties: false
+      properties:
+        candidate_ref: *id004
+        app_id:
+          anyOf:
+          - &id008
+            type: string
+            pattern: ^wx[0-9a-fA-F]{16}$
+            description: The AppID must be authorized and verified against trusted target metadata.
+          - type: 'null'
+        miniapp_connection_id:
+          type: string
+          minLength: 1
+          maxLength: 256
+        cdp_target_id:
+          type: string
+          minLength: 1
+          maxLength: 256
+        runtime_generation: *id002
+        identity_status:
+          type: string
+          enum:
+          - verified
+          - unverified
+        connected:
+          type: boolean
+        observed_at: *id006
+      required:
+      - candidate_ref
+      - app_id
+      - miniapp_connection_id
+      - cdp_target_id
+      - runtime_generation
+      - identity_status
+      - connected
+      - observed_at
+    TargetList:
+      type: object
+      additionalProperties: false
+      properties:
+        session_id: *id004
+        session_generation: *id002
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TargetCandidate'
+          maxItems: 500
+      required:
+      - session_id
+      - session_generation
+      - items
+    MiniappOpen:
+      type: object
+      additionalProperties: false
+      properties:
+        session_generation: *id002
+        grant_ref: *id004
+        app_id: *id008
+        entry_ref: *id005
+        parameters: &id009
+          type: object
+          additionalProperties: true
+      required:
+      - session_generation
+      - grant_ref
+      - app_id
+      - entry_ref
+      - parameters
+      description: The recipe registry must contain entry_ref. Validate parameters against its entry schema. Arbitrary URI strings and commands are forbidden.
+    MiniappBind:
+      type: object
+      additionalProperties: false
+      properties:
+        session_generation: *id002
+        grant_ref: *id004
+        candidate_ref: *id004
+        expected_app_id: *id008
+        expected_runtime_generation: *id002
+      required:
+      - session_generation
+      - grant_ref
+      - candidate_ref
+      - expected_app_id
+      - expected_runtime_generation
+    TargetBinding:
+      type: object
+      additionalProperties: false
+      properties:
+        target_ref: *id004
+        session_id: *id004
+        session_generation: *id002
+        target_generation: *id002
+        account_ref: *id004
+        app_id: *id008
+        candidate_ref: *id004
+        bound_at: *id006
+      required:
+      - target_ref
+      - session_id
+      - session_generation
+      - target_generation
+      - account_ref
+      - app_id
+      - candidate_ref
+      - bound_at
+    ActionSubmit:
+      type: object
+      additionalProperties: false
+      properties:
+        session_generation: *id002
+        target_ref: *id004
+        target_generation: *id002
+        grant_ref: *id004
+        recipe_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[A-Za-z0-9_.]+$
+        recipe_version:
+          type: string
+          minLength: 1
+          maxLength: 64
+        inputs: *id009
+        timeout_ms:
+          type: integer
+          minimum: 1
+          maximum: 120000
+      required:
+      - session_generation
+      - target_ref
+      - target_generation
+      - grant_ref
+      - recipe_id
+      - recipe_version
+      - inputs
+      - timeout_ms
+      description: Validate inputs against the versioned recipe schema. The server checks the recipe digest and task approval. Arbitrary JavaScript and raw CDP methods are forbidden.
+    Operation:
+      type: object
+      additionalProperties: false
+      properties:
+        operation_id: *id004
+        session_id: *id004
+        session_generation: *id002
+        kind:
+          type: string
+          minLength: 1
+          maxLength: 128
+        status:
+          $ref: '#/components/schemas/OperationStatus'
+        effect:
+          $ref: '#/components/schemas/EffectStatus'
+        created_at: *id006
+        updated_at: *id006
+        result:
+          type:
+          - object
+          - 'null'
+          additionalProperties: true
+        error:
+          anyOf:
+          - $ref: '#/components/schemas/Fault'
+          - type: 'null'
+      required:
+      - operation_id
+      - session_id
+      - session_generation
+      - kind
+      - status
+      - effect
+      - created_at
+      - updated_at
+      - result
+      - error
+      description: The result contains only filtered application data. Never automatically retry an operation in UNKNOWN_EFFECT.
+    CancellationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 512
+      required:
+      - reason
+    ControlRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        session_generation: *id002
+        action:
+          type: string
+          enum:
+          - pause
+          - resume
+          - revoke
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 512
+      required:
+      - session_generation
+      - action
+      - reason
+      description: Resume requires a valid TaskGrant and creates no new grant. Only humans may resume or revoke control. Agents may pause within their existing grants.
+    SessionEvent:
+      type: object
+      additionalProperties: false
+      properties:
+        event_id: *id004
+        session_id: *id004
+        session_generation: *id002
+        sequence: *id002
+        occurred_at: *id006
+        observed_at: *id006
+        type:
+          type: string
+          enum:
+          - session.updated
+          - login.challenge.changed
+          - login.state.changed
+          - account.confirmation.required
+          - miniapp.connected
+          - miniapp.disconnected
+          - operation.updated
+          - worker.offline
+          - authorization.revoked
+        data: *id009
+      required:
+      - event_id
+      - session_id
+      - session_generation
+      - sequence
+      - occurred_at
+      - observed_at
+      - type
+      - data
+      description: Exclude QR payloads, authentication secrets, and unredacted evidence. Order events by sequence within each session and deliver at least once.
+    EvidenceMetadata:
+      type: object
+      additionalProperties: false
+      properties:
+        evidence_id: *id004
+        session_id: *id004
+        operation_id: *id004
+        content_type:
+          type: string
+          minLength: 1
+          maxLength: 128
+        byte_size:
+          type: integer
+          minimum: 0
+        sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        redacted:
+          type: boolean
+        completeness:
+          type: string
+          enum:
+          - complete_for_scope
+          - partial
+          - unavailable
+        missing_reasons:
+          type: array
+          items:
+            type: string
+            maxLength: 512
+          maxItems: 100
+        created_at: *id006
+        expires_at: *id006
+      required:
+      - evidence_id
+      - session_id
+      - operation_id
+      - content_type
+      - byte_size
+      - sha256
+      - redacted
+      - completeness
+      - missing_reasons
+      - created_at
+      - expires_at
+  responses:
+    Error:
+      description: Structured error. Common statuses include 400, 401, 403, 404, 409, 410, 422, 429, and 503. Cross-tenant requests may consistently return 404.
+      headers: *id001
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: PERMISSION_DENIED
+              message: You do not have permission to perform this operation.
+              retryable: false
+              request_id: request_example

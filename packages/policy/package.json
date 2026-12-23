@@ -1,0 +1,11 @@
+{
+  "name": "@webridge/policy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@webridge/contracts": "0.1.0",
+    "@webridge/core": "0.1.0"
+  }
+}

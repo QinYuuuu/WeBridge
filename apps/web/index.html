@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WeBridge · 会话控制台</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <rect width="36" height="36" rx="10" fill="#12675c" />
+            <path
+              d="M6 14v10m24-10v10M11 9v18M25 9v18M5 21h26M11 11q7 15 14 0"
+              fill="none"
+              stroke="#fff"
+              stroke-width="2.2"
+              stroke-linecap="round"
+            /></svg
+          >WeBridge
+        </div>
+        <span class="env">L0 &nbsp; / &nbsp; MOCK</span>
+        <span id="online">未连接</span>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="top">
+        <div>
+          <h1>会话控制台</h1>
+          <p>本地模拟环境 · 不连接真实微信，也不会执行真实操作。</p>
+        </div>
+        <div id="controls" class="row"></div>
+      </div>
+      <div id="alert" role="alert" hidden></div>
+      <div class="grid">
+        <section class="work">
+          <nav aria-label="会话进度">
+            <span>连接</span><span>登录</span><span>确认账号</span><span>小程序</span>
+          </nav>
+          <div id="scene">
+            <svg class="art" aria-hidden="true" viewBox="0 0 480 170" fill="none">
+              <defs>
+                <linearGradient id="mist" x1="0" y1="0" x2="0" y2="1">
+                  <stop stop-color="#daf1eb" />
+                  <stop offset="1" stop-color="#f5fdf9" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M32 140Q47 96 87 97C142 95 166 12 237 12S348 93 393 90Q433 91 448 140"
+                fill="url(#mist)"
+              />
+              <circle cx="277" cy="70" r="33" fill="#ffbb72" />
+              <path d="M44 140Q108 77 167 113T299 96T435 140" fill="#aedcd1" />
+              <path d="M40 140Q103 107 149 128L193 140M311 140Q360 94 442 140" fill="#67ad9f" />
+              <g stroke="#235e57" stroke-width="2.6" stroke-linecap="round">
+                <path d="M78 123Q162 98 162 54Q240 143 318 54Q318 98 402 123" />
+                <path d="M163 50v90m154-90v90M75 123h330" stroke-width="6" />
+                <path
+                  d="M134 105v18m212-18v18M188 79v44m104-44v44M214 94v29m52-29v29M240 99v24"
+                  stroke-width="1.6"
+                />
+                <path
+                  d="M23 140h434m-325 9h49m9 10h85m8-10h57m28 0h10M94 149h15M208 47l6 3 6-6m130 12 6 3 6-6"
+                  stroke-width="2"
+                />
+              </g>
+            </svg>
+          </div>
+          <div id="panel"></div>
+        </section>
+        <aside>
+          <section>
+            <h2>会话状态 <span id="generation"></span></h2>
+            <dl id="status"></dl>
+          </section>
+          <section class="events">
+            <h2>事件记录 <small id="count"></small></h2>
+            <ol id="history" aria-live="polite"></ol>
+          </section>
+        </aside>
+      </div>
+      <footer>WeBridge &nbsp;·&nbsp; v0.1 <span>模拟执行器 &nbsp; worker_example</span></footer>
+    </main>
+  </body>
+</html>
