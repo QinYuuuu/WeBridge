@@ -35,7 +35,7 @@ type DB struct {
 	BunDB *bun.DB
 }
 
-// The server initializes the shared connection before creating any stores.
+// Stores created without an explicit DB use the shared connection.
 var defaultDB *DB
 
 func GetDB() *DB { return defaultDB }

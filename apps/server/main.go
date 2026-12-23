@@ -9,14 +9,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	goruntime "runtime"
 	"strconv"
 	"syscall"
 	"time"
 
 	"webridge/apps/server/api/router"
-	"webridge/apps/server/builder/container"
-	"webridge/apps/server/builder/store/database"
+	"webridge/apps/server/common/config"
 	"webridge/apps/server/component"
 )
 
@@ -26,33 +24,15 @@ func main() {
 	}
 }
 
-func defaultRuntime() string {
-	if goruntime.GOOS == "windows" {
-		return "wslc"
-	}
-	return "docker"
-}
-
 func serve() error {
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "3780"
 	}
-	mode := flag.String("runtime", defaultRuntime(), "container runtime (wslc or docker)")
-	path := flag.String("db", "", "SQLite file (default .webridge/instances-<runtime>.db)")
+	var cfg config.Config
+	flag.StringVar(&cfg.Runtime, "runtime", config.DefaultRuntime(), "container runtime (wslc or docker)")
+	flag.StringVar(&cfg.DBPath, "db", "", "SQLite file (default .webridge/instances-<runtime>.db)")
 	flag.Parse()
-	var runtime container.Runtime
-	switch *mode {
-	case "docker":
-		runtime = container.Docker{}
-	case "wslc":
-		runtime = container.WSLC{}
-	default:
-		return fmt.Errorf("invalid runtime %q", *mode)
-	}
-	if *path == "" {
-		*path = ".webridge/instances-" + *mode + ".db"
-	}
 	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
 		return fmt.Errorf("invalid PORT")
 	}
@@ -61,15 +41,14 @@ func serve() error {
 		return err
 	}
 	defer listener.Close()
-	config := database.DBConfig{Dialect: database.DialectSQLite, DSN: *path}
-	if err := database.InitDB(config); err != nil {
+	c, err := component.NewInstanceComponent(&cfg)
+	if err != nil {
 		return err
 	}
-	defer database.GetDB().Close()
-	c := component.NewInstanceComponent(database.NewInstanceStore(), database.NewOperationStore(), runtime)
+	defer c.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	server := &http.Server{Handler: router.New(c, *mode), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
+	server := &http.Server{Handler: router.New(c, cfg.Runtime), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	done := make(chan struct{})
 	go func() { defer close(done); c.Run(ctx) }()
 	shutdown := make(chan struct{})
@@ -80,7 +59,7 @@ func serve() error {
 		defer cancel()
 		server.Shutdown(timeout)
 	}()
-	log.Printf("WeBridge (%s) http://%s", *mode, listener.Addr())
+	log.Printf("WeBridge (%s) http://%s", cfg.Runtime, listener.Addr())
 	err = server.Serve(listener)
 	stop()
 	<-shutdown

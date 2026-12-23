@@ -6,16 +6,7 @@
 
 ## 启动
 
-使用 [go.mod](go.mod) 指定的 Go 工具链。在仓库根目录按操作系统选择一组命令。Windows 默认直接调用 [WSL 自带的 `wslc.exe`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container)，Ubuntu 默认调用 `docker`。两种后端各自保存镜像、容器和卷。
-
-**Ubuntu / Docker**
-
-```sh
-docker build -t webridge/xvfb-test:local apps/worker
-go run ./apps/server
-```
-
-**Windows / 原生 WSLC**
+使用 [go.mod](go.mod) 指定的 Go 工具链和 [WSL 自带的 `wslc.exe`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container)。其他平台默认选择的 Docker 后端目前仅为占位实现。在 Windows 上用 PowerShell 进入仓库根目录，运行以下命令。
 
 ```powershell
 wslc build -t webridge/xvfb-test:local apps/worker
@@ -28,7 +19,7 @@ go run ./apps/server -runtime wslc
 
 - 新实例默认停止。启动后，显示健康检查通过才进入 `RUNNING`。微信登录状态始终为 `UNKNOWN`。
 - 停止会移除容器并保留卷。再次启动会挂载同一卷。退出控制中心不会停止容器。
-- 默认数据库为 `.webridge/instances-wslc.db` 或 `.webridge/instances-docker.db`。可用 `-runtime wslc` 或 `-runtime docker` 指定后端，用 `-db` 指定数据库路径。每套数据使用一个控制中心进程和同一个容器后端。启动时会核对实例记录、容器标签和卷，恢复未完成的启停请求。
+- WSLC 默认数据库为 `.webridge/instances-wslc.db`，可用 `-db` 指定数据库路径。每套数据使用一个控制中心进程。启动时会核对实例记录、容器标签和卷，恢复未完成的启停请求。
 
 ## 接口
 
@@ -51,10 +42,6 @@ go test ./...
 go vet ./...
 # 修改 Runtime 接口后重新生成测试替身
 go run github.com/vektra/mockery/v2@v2.53.8
-# 在已构建测试镜像的 Linux 主机上运行双实例测试
-WEBRIDGE_DOCKER_TEST=1 go test -count=1 -v ./apps/server/builder/container
 ```
-
-Windows 在 PowerShell 中设置 `$env:WEBRIDGE_WSLC_TEST='1'` 后，运行 `go test -count=1 -v ./apps/server/builder/container` 验证原生 WSLC。两套测试均需提前准备对应镜像，会清理自己创建的容器与卷。
 
 Node.js 22.13+ 仅用于开发工具。运行 `npm ci` 后，`npm run check` 检查类型和 Go 代码，`npm test` 运行 Go 测试和历史会话回归，`npm run test:web` 使用 Edge 或 `CHROME_PATH` 指定的浏览器验证控制台，`npm run validate` 校验[早期会话契约](packages/contracts/openapi.yaml)。这些会话路由只存在于测试中。后续计划见[架构设计](docs/architecture.md)。

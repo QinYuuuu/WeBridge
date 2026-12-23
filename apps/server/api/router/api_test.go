@@ -15,7 +15,6 @@ import (
 	mockcontainer "webridge/_mocks/webridge/apps/server/builder/container"
 	"webridge/apps/server/api/router"
 	"webridge/apps/server/builder/container"
-	"webridge/apps/server/builder/store/database"
 	"webridge/apps/server/common/types"
 	"webridge/apps/server/component"
 )
@@ -23,11 +22,10 @@ import (
 const key = "test-key-0123456789"
 
 func TestInstances(t *testing.T) {
-	db, err := database.NewDB(t.Context(), database.DBConfig{DSN: ":memory:"})
-	require.NoError(t, err)
-	defer db.Close()
 	runtime := mockcontainer.NewMockRuntime(t)
-	c := component.NewInstanceComponent(database.NewInstanceStoreWithDB(db), database.NewOperationStoreWithDB(db), runtime)
+	c, err := component.NewTestInstanceComponent(runtime)
+	require.NoError(t, err)
+	defer c.Close()
 	h := router.New(c, "test")
 	request := func(path, body, k string, status int, out any) {
 		t.Helper()

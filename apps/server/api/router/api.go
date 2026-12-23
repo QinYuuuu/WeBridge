@@ -8,7 +8,7 @@ import (
 	"webridge/apps/web"
 )
 
-func New(instances *component.InstanceComponent, mode string) http.Handler {
+func New(instances component.InstanceComponent, mode string) http.Handler {
 	h := handler.NewInstanceHandler(instances, mode)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/instances", h.List)
