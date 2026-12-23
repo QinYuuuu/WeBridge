@@ -17,7 +17,7 @@ import (
 func TestControlLifetime(t *testing.T) {
 	for _, scenario := range []string{"release", "close-preview", "stop", "delete", "shutdown", "rebound"} {
 		t.Run(scenario, func(t *testing.T) {
-			f := newFixture(t)
+			f := newPreviewFixture(t)
 			item := runningInstance()
 			ctx := t.Context()
 			f.instances.EXPECT().FindByPublicID(mock.Anything, "a").Return(&item, nil)
@@ -50,9 +50,9 @@ func TestControlLifetime(t *testing.T) {
 				switch scenario {
 				case "release":
 					require.NoError(t, stream.Close())
-					grant, err := f.previews.lookup("a", p.ID, "page")
+					_, release, err := f.previews.Reserve(ctx, "a", second.ID, "another")
 					require.NoError(t, err)
-					require.Nil(t, grant.control)
+					release()
 				case "close-preview":
 					require.NoError(t, f.ClosePreview("a", p.ID, "page"))
 				case "stop", "delete":
@@ -60,9 +60,10 @@ func TestControlLifetime(t *testing.T) {
 					f.operations.EXPECT().Enqueue(ctx, "a", mock.Anything, "STOPPED", mock.Anything).Return(op, nil).Once()
 					_, err := f.Submit(ctx, "a", scenario, "request")
 					require.NoError(t, err)
-					require.Empty(t, f.previews.grants)
+					require.ErrorIs(t, f.ClosePreview("a", p.ID, "page"), types.ErrNotFound)
+					require.ErrorIs(t, f.ClosePreview("a", second.ID, "another"), types.ErrNotFound)
 				case "shutdown":
-					f.previews.closeAll()
+					require.NoError(t, f.Close())
 				}
 			}
 			remote.SetReadDeadline(time.Now().Add(time.Second))

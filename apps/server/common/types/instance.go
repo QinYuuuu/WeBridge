@@ -11,6 +11,18 @@ type Preview struct {
 	ExpiresAt  time.Time `json:"expires_at"`
 }
 
+// PreviewGrant binds a preview to the requesting page and a specific instance boot.
+type PreviewGrant struct {
+	Preview
+	InstanceID string
+	Token      string `json:"-"`
+	Boot       string `json:"-"`
+}
+
+func (p PreviewGrant) Matches(i Instance) bool {
+	return p.InstanceID == i.ID && p.Boot == i.Boot && p.Generation == i.Generation
+}
+
 type PreviewFrame struct {
 	PNG     []byte
 	LoginQR bool

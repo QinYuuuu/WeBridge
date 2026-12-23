@@ -1,5 +1,6 @@
 node_modules/
 /.vscode/
+/apps/server/__debug_bin.exe
 .webridge/
 /config.toml
 *.log

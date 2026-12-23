@@ -9,35 +9,6 @@ import (
 	"webridge/apps/server/common/types"
 )
 
-// Reserve control before dialing. Other pages may still preview the instance.
-func (s *previewStore) reserve(ctx context.Context, id, preview, token string) (context.Context, func(), error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p, ok := s.grants[preview]
-	if !ok || p.instance != id || p.token != token || !p.valid(time.Now()) {
-		return nil, nil, types.ErrNotFound
-	}
-	for _, other := range s.grants {
-		if other.instance == id && other.control != nil {
-			return nil, nil, types.ErrBusy
-		}
-	}
-	lifetime, cancel := context.WithDeadline(ctx, p.ExpiresAt)
-	p.control = cancel
-	s.grants[preview] = p
-	release := func() {
-		cancel()
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if grant, ok := s.grants[preview]; ok {
-			grant.control = nil
-			grant.last = time.Now()
-			s.grants[preview] = grant
-		}
-	}
-	return lifetime, release, nil
-}
-
 type controlStream struct {
 	io.ReadWriteCloser
 	close func() error
@@ -46,7 +17,7 @@ type controlStream struct {
 func (s *controlStream) Close() error { return s.close() }
 
 func (c *instanceComponentImpl) OpenControl(ctx context.Context, id, preview, token string) (io.ReadWriteCloser, error) {
-	lifetime, release, err := c.previews.reserve(ctx, id, preview, token)
+	lifetime, release, err := c.previews.Reserve(ctx, id, preview, token)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +38,7 @@ func (c *instanceComponentImpl) OpenControl(ctx context.Context, id, preview, to
 }
 
 func (c *instanceComponentImpl) connectControl(ctx context.Context, id, preview, token string) (io.ReadWriteCloser, error) {
-	p, err := c.previews.lookup(id, preview, token)
+	p, err := c.previews.Lookup(id, preview, token)
 	if err != nil {
 		return nil, err
 	}

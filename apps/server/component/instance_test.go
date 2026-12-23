@@ -10,6 +10,7 @@ import (
 
 	mockcontainer "webridge/apps/server/_mocks/webridge/apps/server/builder/container"
 	mockdb "webridge/apps/server/_mocks/webridge/apps/server/builder/store/database"
+	mockpreview "webridge/apps/server/_mocks/webridge/apps/server/builder/store/preview"
 	mockworker "webridge/apps/server/_mocks/webridge/apps/server/builder/worker"
 	"webridge/apps/server/builder/container"
 	"webridge/apps/server/builder/store/database"
@@ -19,23 +20,26 @@ import (
 
 type componentFixture struct {
 	*instanceComponentImpl
-	instances  *mockdb.MockInstanceStore
-	operations *mockdb.MockOperationStore
-	runtime    *mockcontainer.MockRuntime
-	client     *mockworker.MockClient
+	instances    *mockdb.MockInstanceStore
+	operations   *mockdb.MockOperationStore
+	previewStore *mockpreview.MockStore
+	runtime      *mockcontainer.MockRuntime
+	client       *mockworker.MockClient
 }
 
 func newFixture(t *testing.T) *componentFixture {
 	t.Helper()
 	f := &componentFixture{
-		instances:  mockdb.NewMockInstanceStore(t),
-		operations: mockdb.NewMockOperationStore(t),
-		runtime:    mockcontainer.NewMockRuntime(t),
-		client:     mockworker.NewMockClient(t),
+		instances:    mockdb.NewMockInstanceStore(t),
+		operations:   mockdb.NewMockOperationStore(t),
+		previewStore: mockpreview.NewMockStore(t),
+		runtime:      mockcontainer.NewMockRuntime(t),
+		client:       mockworker.NewMockClient(t),
 	}
 	f.instanceComponentImpl = &instanceComponentImpl{
 		instances: f.instances, operations: f.operations, runtime: f.runtime,
-		wake: make(chan struct{}, 1),
+		wake:     make(chan struct{}, 1),
+		previews: f.previewStore,
 		clientForPort: func(port uint16) worker.Client {
 			require.Equal(t, uint16(62151), port)
 			return f.client
@@ -62,15 +66,19 @@ func TestSubmit(t *testing.T) {
 	for _, tc := range []struct{ kind, desired, state, result string }{
 		{"start", "RUNNING", "STARTING", "QUEUED"},
 		{"stop", "STOPPED", "STOPPING", "SUCCEEDED"},
+		{"stop", "STOPPED", "STOPPING", "QUEUED"},
 		{"delete", "STOPPED", "DELETING", "QUEUED"},
 	} {
-		t.Run(tc.kind, func(t *testing.T) {
+		t.Run(tc.kind+"/"+tc.result, func(t *testing.T) {
 			f := newFixture(t)
 			ctx := t.Context()
 			op := &database.Operation{PublicID: "op1", Instance: &database.Instance{PublicID: "a"}, Kind: tc.kind, Status: tc.result}
 			f.operations.EXPECT().Enqueue(ctx, "a", mock.MatchedBy(func(o *database.Operation) bool {
 				return o.RequestKey == "key" && o.Kind == tc.kind && strings.HasPrefix(o.PublicID, "op_")
 			}), tc.desired, tc.state).Return(op, nil).Once()
+			if tc.result == "QUEUED" && tc.kind != "start" {
+				f.previewStore.EXPECT().Purge("a").Once()
+			}
 			result, err := f.Submit(ctx, "a", tc.kind, "key")
 			require.NoError(t, err)
 			require.Equal(t, "op1", result.ID)
@@ -93,6 +101,7 @@ func TestRecoverRunningContainer(t *testing.T) {
 	replaced := first
 	replaced.Boot, replaced.Generation, replaced.Pending = "boot2", 2, ""
 	f.instances.EXPECT().Finish(ctx, &replaced, "SUCCEEDED", "confirmed").Return(nil).Once()
+	f.previewStore.EXPECT().Purge("a").Twice()
 	for n, boot := range []string{"boot1", "boot1", "boot2"} {
 		f.runtime.EXPECT().Inspect(mock.Anything, container.Spec{InstanceID: "a"}).Return(
 			container.State{Exists: true, Running: true, Ready: true, BootID: boot}, nil).Once()
@@ -144,6 +153,7 @@ func TestFailedAndUnconfirmedStarts(t *testing.T) {
 			f.runtime.EXPECT().Inspect(mock.Anything, spec).Return(container.State{}, nil).Once()
 			f.runtime.EXPECT().Start(mock.Anything, spec).Return(tc.err).Once()
 			f.instances.EXPECT().Finish(ctx, &expect, tc.status, tc.effect).Return(nil).Once()
+			f.previewStore.EXPECT().Purge("a").Once()
 			require.NoError(t, f.reconcile(ctx, &i, false))
 		})
 	}
