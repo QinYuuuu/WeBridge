@@ -49,17 +49,19 @@ func TestWSLCWorker(t *testing.T) {
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		require.NoError(t, rt.Stop(cleanup, spec))
+		require.NoError(t, rt.Remove(cleanup, spec))
 	})
 	runController(t, c)
 	token := uuid.NewString()
 	var oldPreview string
+	var firstID string
 	for generation := 1; generation <= 2; generation++ {
 		if generation > 1 {
 			start, err = c.Submit(ctx, instance.ID, "start", uuid.NewString())
 			require.NoError(t, err)
 		}
-		require.Equal(t, "SUCCEEDED", waitForOperation(t, c, start.ID).Status)
+		result := waitForOperation(t, c, start.ID)
+		require.Equal(t, "SUCCEEDED", result.Status, "%s", result.Error)
 		detail, err := c.Get(ctx, instance.ID)
 		require.NoError(t, err)
 		require.Equal(t, "RUNNING", detail.State, "%s", detail.LastError)
@@ -70,6 +72,14 @@ func TestWSLCWorker(t *testing.T) {
 		state, err := rt.Inspect(ctx, spec)
 		require.NoError(t, err)
 		require.Equal(t, detail.Boot, state.BootID)
+		containerID, _, _ := strings.Cut(state.BootID, "@")
+		if generation == 1 {
+			firstID = containerID
+			require.NoError(t, exec.CommandContext(ctx, "wslc.exe", "exec", firstID, "touch", "/tmp/webridge-test-marker").Run())
+		} else {
+			require.Equal(t, firstID, containerID)
+			require.NoError(t, exec.CommandContext(ctx, "wslc.exe", "exec", containerID, "test", "-f", "/tmp/webridge-test-marker").Run())
+		}
 		client := worker.NewClient(state.WorkerPort, key)
 		require.NoError(t, client.Health(ctx))
 		if oldPreview != "" {
@@ -92,7 +102,6 @@ func TestWSLCWorker(t *testing.T) {
 		}, 20*time.Second, 300*time.Millisecond)
 		// Only the temporary test container is inspected. No desktop pixels
 		// are read through VNC or written to disk.
-		containerID, _, _ := strings.Cut(state.BootID, "@")
 		checkVNC := func(want bool) {
 			t.Helper()
 			require.Eventually(t, func() bool {
@@ -126,7 +135,17 @@ func TestWSLCWorker(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "STOPPED", stopped.State)
 		require.Nil(t, stopped.WeChat)
+		state, err = rt.Inspect(ctx, spec)
+		require.NoError(t, err)
+		require.True(t, state.Exists)
+		require.False(t, state.Running)
 		_, err = c.PreviewFrame(ctx, instance.ID, preview.ID, token)
 		require.ErrorIs(t, err, types.ErrNotFound)
 	}
+	remove, err := c.Submit(ctx, instance.ID, "delete", uuid.NewString())
+	require.NoError(t, err)
+	require.Equal(t, "SUCCEEDED", waitForOperation(t, c, remove.ID).Status)
+	state, err := rt.Inspect(ctx, spec)
+	require.NoError(t, err)
+	require.False(t, state.Exists)
 }

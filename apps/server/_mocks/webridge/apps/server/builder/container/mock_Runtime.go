@@ -79,6 +79,53 @@ func (_c *MockRuntime_Inspect_Call) RunAndReturn(run func(context.Context, conta
 	return _c
 }
 
+// Remove provides a mock function with given fields: _a0, _a1
+func (_m *MockRuntime) Remove(_a0 context.Context, _a1 container.Spec) error {
+	ret := _m.Called(_a0, _a1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Remove")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, container.Spec) error); ok {
+		r0 = rf(_a0, _a1)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockRuntime_Remove_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Remove'
+type MockRuntime_Remove_Call struct {
+	*mock.Call
+}
+
+// Remove is a helper method to define mock.On call
+//   - _a0 context.Context
+//   - _a1 container.Spec
+func (_e *MockRuntime_Expecter) Remove(_a0 interface{}, _a1 interface{}) *MockRuntime_Remove_Call {
+	return &MockRuntime_Remove_Call{Call: _e.mock.On("Remove", _a0, _a1)}
+}
+
+func (_c *MockRuntime_Remove_Call) Run(run func(_a0 context.Context, _a1 container.Spec)) *MockRuntime_Remove_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(container.Spec))
+	})
+	return _c
+}
+
+func (_c *MockRuntime_Remove_Call) Return(_a0 error) *MockRuntime_Remove_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockRuntime_Remove_Call) RunAndReturn(run func(context.Context, container.Spec) error) *MockRuntime_Remove_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Start provides a mock function with given fields: _a0, _a1
 func (_m *MockRuntime) Start(_a0 context.Context, _a1 container.Spec) error {
 	ret := _m.Called(_a0, _a1)

@@ -112,6 +112,13 @@ button:disabled {
   color: var(--teal);
   border-color: #89beb4;
 }
+.delete {
+  color: #ac432b;
+  border-color: #ebc6bd;
+}
+.delete:hover {
+  background: #fff4f1;
+}
 section,
 dialog {
   background: white;
@@ -139,7 +146,7 @@ article {
 }
 article {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 100px 270px;
+  grid-template-columns: minmax(0, 1fr) 100px 310px;
   align-items: center;
   padding: 23px 26px;
   gap: 16px;
@@ -151,6 +158,7 @@ article {
   color: #61706e;
   background: #f2f5f4;
 }
+.DELETING,
 .STOPPING,
 .STARTING {
   background: #fcf4e4;
@@ -236,7 +244,7 @@ form .actions {
     padding: 16px;
   }
   article {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr);
   }
   .detail {
     grid-column: 1/-1;

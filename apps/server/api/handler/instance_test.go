@@ -12,6 +12,7 @@ import (
 
 	mockcomponent "webridge/apps/server/_mocks/webridge/apps/server/component"
 	"webridge/apps/server/api/handler"
+	"webridge/apps/server/api/router"
 	"webridge/apps/server/common/types"
 )
 
@@ -107,6 +108,23 @@ func TestInstanceHandlerSubmit(t *testing.T) {
 			require.Equal(t, "/v1/operations/op_1", w.Header().Get("Location"))
 		})
 	}
+}
+
+func TestDeleteInstance(t *testing.T) {
+	h, c := newHandler(t)
+	api := router.NewWithHandler(h)
+	req := httptest.NewRequest(http.MethodDelete, "/v1/instances/inst_1", nil)
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, req)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+
+	req.Header.Set("Idempotency-Key", key)
+	op := types.Operation{ID: "op_1", Instance: "inst_1", Kind: "delete", Status: "QUEUED"}
+	c.EXPECT().Submit(req.Context(), "inst_1", "delete", key).Return(op, nil).Once()
+	w = httptest.NewRecorder()
+	api.ServeHTTP(w, req)
+	checkResponse(t, w, http.StatusAccepted, op)
+	require.Equal(t, "/v1/operations/op_1", w.Header().Get("Location"))
 }
 
 func TestInstanceHandlerSubmitError(t *testing.T) {

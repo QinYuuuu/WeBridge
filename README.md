@@ -22,7 +22,9 @@ The service listens on loopback and has **no authentication or access control**.
 
 At startup the server reads `config.toml` from the working directory and uses defaults if the file is missing. Set `port` (default `3780`), `runtime` and `db_path` at the top of the file as shown in [config.example.toml](config.example.toml). Restart the server after editing. The `PORT` environment variable and the `-runtime` and `-db` flags are no longer used.
 
-Instances start in `STOPPED`. An instance becomes `RUNNING` after a successful health check. Login remains `UNKNOWN`. New containers run without data volumes. **Stopping an instance removes the container and its local WeChat data.** The next start creates a fresh environment. Closing the server leaves containers running.
+Instances start in `STOPPED`. An instance becomes `RUNNING` after a successful health check. Login remains `UNKNOWN`. **Stopping an instance preserves its container and local WeChat data.** The console closes previews and control sessions and runs `wslc stop`. The next start uses `wslc start` with the original image, API key and port configuration. WeChat may still require sign-in. Closing the server leaves containers running.
+
+Choose **删除** to close previews and control sessions, remove the container and its local WeChat data, and remove the instance from the list. You cannot restart a deleted ID. If cleanup fails, the instance stays visible so you can retry. SQLite retains the instance marked as deleted and its operation history.
 
 Use a single server process per SQLite file. When `db_path` is empty, WSLC uses `.webridge/instances-wslc.db`. On startup the controller checks container identity and resumes pending lifecycle operations.
 
@@ -50,6 +52,7 @@ Use a random per-page UUID in `X-Preview-Token` for all three preview requests. 
 | `GET /v1/instances` | Runtime and items |
 | `GET /v1/instances/{id}` | Desired and observed state, generation and last error |
 | `POST /v1/instances/{id}/start`, `POST /v1/instances/{id}/stop` | Send `{}`. Returns 202 with the operation and its `Location` |
+| `DELETE /v1/instances/{id}` | Send a 16–200 byte `Idempotency-Key` without a body. Returns 202 and the operation `Location`. After success, GET returns 404 for the instance. Retrying DELETE with the same key returns the original operation |
 | `GET /v1/operations/{id}` | Status of the operation, including `UNKNOWN_EFFECT` if the outcome could not be confirmed |
 
 POST requests require `Content-Type: application/json` and a 16–200 byte `Idempotency-Key`. Reuse the key to retrieve the same operation for that instance and action. Changing the name for a creation key or submitting a new action while another is pending returns 409.

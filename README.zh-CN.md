@@ -23,8 +23,9 @@ go run ./apps/server
 服务启动时读取当前工作目录的 `config.toml`，文件不存在时使用默认值。可参考 [config.example.toml](config.example.toml) 在文件开头设置 `port`（默认 `3780`）、`runtime` 和 `db_path`。修改后重启服务。原有的 `PORT` 环境变量及 `-runtime`、`-db` 参数已停用。
 
 - 新实例默认停止。Worker HTTP 健康检查确认私有显示可用且微信主进程运行后，实例进入 `RUNNING`。微信登录状态仍为 `UNKNOWN`。
-- 新容器不挂载数据卷。**停止实例会删除容器及其中的微信数据**，下次启动会创建全新的微信环境。退出控制中心不会停止容器。
-- `db_path` 留空时，WSLC 使用 `.webridge/instances-wslc.db`。每套数据使用一个控制中心进程。启动时会核对实例记录和容器身份，恢复未完成的启停请求。
+- **停止实例**会关闭预览和接管，执行 `wslc stop`，保留容器和微信数据。再次启动使用 `wslc start`，沿用容器创建时的镜像、密钥和端口配置。微信是否要求重新登录由客户端决定。退出控制中心不会停止容器。
+- **删除实例**会关闭预览和接管，清理容器及其中的微信数据，并从列表中移除实例。原 ID 无法再次启动。清理失败时实例仍可见，可排除故障后重试。SQLite 保留标记为已删除的实例记录和操作历史。
+- `db_path` 留空时，WSLC 使用 `.webridge/instances-wslc.db`。每套数据使用一个控制中心进程。启动时会核对实例记录和容器身份，恢复未完成的启动、停止和删除请求。
 
 ## 从浏览器扫码
 
@@ -34,7 +35,7 @@ go run ./apps/server
 4. 如需点击弹窗、刷新二维码或操作小程序，点击「接管操作」。画面会切换到实例的完整虚拟桌面，鼠标和键盘操作直接生效。支持全屏，同一实例同时只允许一个页面接管。
 5. 点击「退出接管」恢复只读预览。关闭预览或详情也会释放接管，微信继续运行。单次预览含接管总计最长 10 分钟，未接管时连续 90 秒无请求会失效。
 
-识别到登录码只说明画面中存在对应二维码。扫码、过期、手机确认及账号身份以微信为准。旧镜像缺少 TigerVNC 时接管会失败，仍可使用原来的只读预览。更新控制中心和镜像后，新启动的容器才能使用接管。停止旧实例前请确认可以删除容器内数据。
+识别到登录码只说明画面中存在对应二维码。扫码、过期、手机确认及账号身份以微信为准。旧镜像缺少 TigerVNC 时接管会失败，仍可使用原来的只读预览。更新控制中心和镜像后，请创建新实例使用新镜像。重新启动旧容器会保留原镜像。
 
 ## Worker HTTP
 
@@ -52,6 +53,7 @@ go run ./apps/server
 | `GET /v1/instances` | 返回 `runtime` 和 `items` |
 | `GET /v1/instances/{id}` | 返回期望状态、实际状态、运行代次、最近错误和可用的微信状态 |
 | `POST /v1/instances/{id}/start`、`POST /v1/instances/{id}/stop` | 提交 `{}`，返回 202、操作记录和查询地址 `Location` |
+| `DELETE /v1/instances/{id}` | 携带 16–200 字节的 `Idempotency-Key`，无需请求体。返回 202 和操作查询地址 `Location`。成功后查询实例返回 404，使用相同键重复删除仍返回原操作 |
 | `GET /v1/operations/{id}` | 查询 `QUEUED`、`RUNNING`、`SUCCEEDED`、`FAILED` 或 `UNKNOWN_EFFECT` |
 | `POST /v1/instances/{id}/previews` | 提交 `{}`，返回 201、`preview_id`、`session_generation` 和 `expires_at` |
 | `GET /v1/instances/{id}/previews/{preview_id}/frame` | 返回不可缓存的 PNG，识别到登录码时附带 `X-WeBridge-Login-QR: visible` |
@@ -66,7 +68,7 @@ POST 需要 `Content-Type: application/json` 和 16–200 字节的 `Idempotency
 
 根目录的 [Go 工作区](go.work) 包含 [Server](apps/server/go.mod) 和 [Worker](apps/worker/go.mod) 两个独立模块。可在仓库根目录运行下方命令，也可进入任一模块运行 `go test ./...`。修改 Worker 后，重新构建镜像，再启动新实例。运行中的容器继续使用原镜像。
 
-[路由](apps/server/api/router/) → [HTTP 处理](apps/server/api/handler/) → [业务组件](apps/server/component/) → [数据库](apps/server/builder/store/database/) 和 [容器接口](apps/server/builder/container/)。[Web](apps/server/web/) 和 noVNC 资源编译进 Go 程序。升级 noVNC 后，在仓库根目录运行 `npm ci` 和 `npm run build:novnc` 重新生成 `apps/server/web/vendor/` 中的脚本和许可文件。新增后端需实现 `container.Runtime` 的 `Inspect`、`Start`、`Stop`。
+[路由](apps/server/api/router/) → [HTTP 处理](apps/server/api/handler/) → [业务组件](apps/server/component/) → [数据库](apps/server/builder/store/database/) 和 [容器接口](apps/server/builder/container/)。[Web](apps/server/web/) 和 noVNC 资源编译进 Go 程序。升级 noVNC 后，在仓库根目录运行 `npm ci` 和 `npm run build:novnc` 重新生成 `apps/server/web/vendor/` 中的脚本和许可文件。新增后端需实现 `container.Runtime` 的 `Inspect`、`Start`、`Stop` 和 `Remove`。
 
 ```sh
 go test ./apps/server/... ./apps/worker/...

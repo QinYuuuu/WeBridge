@@ -28,7 +28,10 @@ var (
 
 type Runtime interface {
 	Inspect(context.Context, Spec) (State, error)
+	// Start resumes an existing container or creates one if missing.
 	Start(context.Context, Spec) error
-	// Stop removes the container and its local WeChat data.
+	// Stop preserves the container and its local WeChat data.
 	Stop(context.Context, Spec) error
+	// Remove stops and removes the container, including its local data.
+	Remove(context.Context, Spec) error
 }

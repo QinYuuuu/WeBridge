@@ -65,11 +65,17 @@ func (h *InstanceHandler) WorkerImageBuild(w http.ResponseWriter, r *http.Reques
 
 func writeRequest(w http.ResponseWriter, r *http.Request, body any) (string, bool) {
 	key := r.Header.Get("Idempotency-Key")
+	if len(key) < 16 || len(key) > 200 || len(r.Header.Values("Idempotency-Key")) != 1 || r.URL.RawQuery != "" {
+		httpbase.Respond(w, 0, nil, types.ErrInvalid)
+		return "", false
+	}
+	if r.Method == http.MethodDelete && r.ContentLength == 0 {
+		return key, true
+	}
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
-	if len(key) < 16 || len(key) > 200 || len(r.Header.Values("Idempotency-Key")) != 1 ||
-		r.URL.RawQuery != "" || media != "application/json" || dec.Decode(&body) != nil || body == nil || dec.Decode(new(any)) != io.EOF {
+	if media != "application/json" || dec.Decode(&body) != nil || body == nil || dec.Decode(new(any)) != io.EOF {
 		httpbase.Respond(w, 0, nil, types.ErrInvalid)
 		return "", false
 	}

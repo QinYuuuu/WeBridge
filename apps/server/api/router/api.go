@@ -39,6 +39,7 @@ func NewWithHandler(h *handler.InstanceHandler) *Router {
 	mux.HandleFunc("POST /v1/instances", h.Create)
 	mux.HandleFunc("POST /v1/instances/{id}/start", h.Submit("start"))
 	mux.HandleFunc("POST /v1/instances/{id}/stop", h.Submit("stop"))
+	mux.HandleFunc("DELETE /v1/instances/{id}", h.Submit("delete"))
 	mux.HandleFunc("GET /v1/operations/{id}", h.Operation)
 	mux.HandleFunc("POST /v1/instances/{id}/previews", h.Preview)
 	mux.HandleFunc("GET /v1/instances/{id}/previews/{preview}/frame", h.Preview)

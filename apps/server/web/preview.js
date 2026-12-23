@@ -135,8 +135,9 @@ export function openDetails(item, labels, faults) {
       const detail = await (await request(base)).json()
       if (closed) return
       render(detail)
-    } catch {
+    } catch (error) {
       if (closed) return
+      if (error.message === 'RESOURCE_NOT_FOUND') return close()
       ready = false
       stop('无法读取实例状态，正在重试。')
       text('detail-error', messages.CONNECTION)
