@@ -10,7 +10,7 @@ WeBridge 用一个控制中心管理多个微信实例。**每个运行中的实
 | --- | --- | --- |
 | 服务 | [Go 控制中心](../apps/server/main.go) 监听 `127.0.0.1`，通过 SQLite 持久化实例和操作 | 接入 Worker 心跳和能力报告 |
 | Web | [实例控制台](../apps/web/) 支持创建、查看和启停 | 按实例打开登录预览 |
-| 执行环境 | [Docker 后端](../apps/server/builder/container/) 为每个实例创建独立容器和数据卷 | 每个容器运行独立 Worker、Xvfb 和原生 Linux 微信 |
+| 执行环境 | [容器后端](../apps/server/builder/container/)（WSLC 或 Docker）为每个实例创建独立容器和数据卷 | 每个容器运行独立 Worker、Xvfb 和原生 Linux 微信 |
 | 登录与预览 | 仅测试私有显示，`RUNNING` 表示容器健康，登录状态为 `UNKNOWN` | 在容器内识别、采集窗口，验证首次登录、重启恢复和双实例隔离 |
 | 自动化 | [模拟会话路由](../tests/integration/session-routes.ts) 仅供回归测试 | 先验证 Linux 能力，随后接入受限任务和 MCP |
 
@@ -45,7 +45,7 @@ flowchart TB
 
 **控制中心**持有实例所有权、期望状态、操作记录和当前 Worker 绑定。Web、REST 和 MCP 共享同一套业务逻辑与授权。MCP 只把已经验证且明确授权的业务操作提供给 Agent。首期关闭 MCP 也能完成创建、登录、预览和停止。
 
-**容器调度模块**只接受平台生成的实例规格，使用固定镜像、受管卷、私有网络和资源上限。仅调度端可访问 Docker 管理接口。浏览器和 Worker 均无权指定镜像、宿主机路径、任意命令或 Docker 参数。首期作为 Go 平台内部模块部署。
+**容器调度模块**只接受平台生成的实例规格，使用固定镜像、受管卷、私有网络和资源上限。仅调度端可访问 容器管理接口。浏览器和 Worker 均无权指定镜像、宿主机路径、任意命令或 运行时参数。首期作为 Go 平台内部模块部署。
 
 **Worker**只负责本实例，管理显示会话、客户端进程、窗口识别和画面采集。Worker 主动连接平台，按实例凭据注册，报告心跳、运行代次和能力。平台通过这条通道发送命令，Worker 返回状态和按需请求的画面。PID、窗口句柄和显示号留在容器内部。
 
@@ -110,7 +110,7 @@ Xvfb 在容器内提供虚拟 X11 显示。首期按以下顺序验证各项能�
 | 4. 受限自动化 | 独立验证搜索框写入和小程序目标绑定。每项能力按客户端版本记录，验证失败时保持关闭 |
 | 5. MCP 接入 | 使用与 Web 相同的授权规则，验证拒绝跨实例调用、过期授权和旧目标 |
 
-Go 服务统一放在 [apps/server](../apps/server/)。依赖方向为 `api/router → api/handler → component → builder`。HTTP 层解析输入和输出，业务层决定实例状态与恢复策略，`builder/store/database` 负责事务，`builder/container` 负责查询、启动和停止容器。共用数据结构放在 `common/types`。Docker 是当前后端，后续可通过相同接口接入 wslc。测试使用 [Mockery 配置](../.mockery.yaml) 生成的替身。
+Go 服务统一放在 [apps/server](../apps/server/)。依赖方向为 `api/router → api/handler → component → builder`。HTTP 层解析输入和输出，业务层决定实例状态与恢复策略，`builder/store/database` 负责事务，`builder/container` 负责查询、启动和停止容器。共用数据结构放在 `common/types`。Windows 默认使用原生 `wslc.exe`，Ubuntu 默认使用 `docker`。两个后端实现相同的 `container.Runtime` 接口，分别维护实例记录和卷。测试使用 [Mockery 配置](../.mockery.yaml) 生成的替身。
 
 具体环境、启动步骤和失败场景见 [Worker 启动与验收](wechat-launch.zh-CN.md)。以下章节整合了 v0.1 的自动化设计，作为后续功能的验收依据。首期以实例管理和容器登录为交付范围。
 
