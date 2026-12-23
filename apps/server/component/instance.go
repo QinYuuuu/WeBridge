@@ -19,7 +19,7 @@ import (
 	"webridge/apps/server/common/types"
 )
 
-type InstanceComponent interface {
+type Instance interface {
 	Create(ctx context.Context, key, name string) (types.Instance, error)
 	Get(ctx context.Context, id string) (types.Instance, error)
 	List(ctx context.Context) ([]types.Instance, error)
@@ -43,7 +43,7 @@ type instanceComponentImpl struct {
 	previews      previewStore
 }
 
-func NewInstanceComponent(cfg *config.Config) (InstanceComponent, error) {
+func NewInstanceComponent(cfg *config.Config) (Instance, error) {
 	key := strings.TrimSpace(cfg.WorkerAPIKey)
 	rt, err := newRuntime(cfg.Runtime, key)
 	if err != nil {
@@ -64,7 +64,7 @@ func NewInstanceComponent(cfg *config.Config) (InstanceComponent, error) {
 }
 
 // NewTestInstanceComponent runs integration tests with an isolated in-memory database.
-func NewTestInstanceComponent(rt container.Runtime) (InstanceComponent, error) {
+func NewTestInstanceComponent(rt container.Runtime) (Instance, error) {
 	c, err := newInstanceComponent(":memory:", rt)
 	if err != nil {
 		return nil, err

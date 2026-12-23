@@ -39,7 +39,7 @@ func TestNewInstanceComponent(t *testing.T) {
 	}
 }
 
-func runController(t *testing.T, c component.InstanceComponent) {
+func runController(t *testing.T, c component.Instance) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -51,7 +51,7 @@ func runController(t *testing.T, c component.InstanceComponent) {
 	})
 }
 
-func waitForOperation(t *testing.T, c component.InstanceComponent, id string) types.Operation {
+func waitForOperation(t *testing.T, c component.Instance, id string) types.Operation {
 	t.Helper()
 	var op types.Operation
 	require.Eventually(t, func() bool {

@@ -38,7 +38,7 @@ func TestInstanceConsole(t *testing.T) {
 	runBrowser(t, c, "mock")
 }
 
-func runBrowser(t *testing.T, c component.InstanceComponent, mode string) {
+func runBrowser(t *testing.T, c component.Instance, mode string) {
 	api := router.NewWithHandler(handler.NewInstanceHandlerWithComponent(c, mode))
 	defer api.Close()
 	ctx, cancel := context.WithCancel(t.Context())

@@ -15,7 +15,7 @@ import (
 )
 
 func TestWorkerImageBuild(t *testing.T) {
-	c := mockcomponent.NewMockInstanceComponent(t)
+	c := mockcomponent.NewMockInstance(t)
 	build := mockcomponent.NewMockImageBuild(t)
 	h := handler.NewInstanceHandlerWithComponents(c, build, "wslc")
 	api := router.NewWithHandler(h)
