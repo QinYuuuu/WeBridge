@@ -14,7 +14,6 @@ import (
 	mockworker "webridge/apps/server/_mocks/webridge/apps/server/builder/worker"
 	"webridge/apps/server/builder/container"
 	"webridge/apps/server/builder/store/database"
-	"webridge/apps/server/builder/worker"
 	"webridge/apps/server/common/types"
 )
 
@@ -36,14 +35,13 @@ func newFixture(t *testing.T) *componentFixture {
 		runtime:      mockcontainer.NewMockRuntime(t),
 		client:       mockworker.NewMockClient(t),
 	}
+	clients := mockworker.NewMockClientFactory(t)
+	clients.EXPECT().ForPort(uint16(62151)).Return(f.client).Maybe()
 	f.instanceComponentImpl = &instanceComponentImpl{
 		instances: f.instances, operations: f.operations, runtime: f.runtime,
-		wake:     make(chan struct{}, 1),
-		previews: f.previewStore,
-		clientForPort: func(port uint16) worker.Client {
-			require.Equal(t, uint16(62151), port)
-			return f.client
-		},
+		wake:          make(chan struct{}, 1),
+		previews:      f.previewStore,
+		workerClients: clients,
 	}
 	return f
 }

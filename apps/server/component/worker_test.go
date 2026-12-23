@@ -34,7 +34,7 @@ func TestSkipWorker(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, detail.WeChat)
 
-	f.clientForPort = nil
+	f.workerClients = nil
 	f.instances.EXPECT().FindByPublicID(ctx, "a").Return(&i, nil).Once()
 	detail, err = f.Get(ctx, "a")
 	require.NoError(t, err)

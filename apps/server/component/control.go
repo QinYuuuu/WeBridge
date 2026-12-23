@@ -17,6 +17,9 @@ type controlStream struct {
 func (s *controlStream) Close() error { return s.close() }
 
 func (c *instanceComponentImpl) OpenControl(ctx context.Context, id, preview, token string) (io.ReadWriteCloser, error) {
+	if c.workerClients == nil {
+		return nil, types.ErrPreviewDisabled
+	}
 	lifetime, release, err := c.previews.Reserve(ctx, id, preview, token)
 	if err != nil {
 		return nil, err
@@ -50,7 +53,7 @@ func (c *instanceComponentImpl) connectControl(ctx context.Context, id, preview,
 	if err != nil {
 		return nil, workerFailure(ctx, err)
 	}
-	stream, err := c.clientForPort(port).Control(ctx)
+	stream, err := c.workerClients.ForPort(port).Control(ctx)
 	if err != nil {
 		if err == types.ErrBusy {
 			return nil, err

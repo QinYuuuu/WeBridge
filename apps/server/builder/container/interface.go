@@ -5,6 +5,10 @@ package container
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
+
+	"webridge/apps/server/common/config"
 )
 
 type Spec struct {
@@ -34,4 +38,16 @@ type Runtime interface {
 	Stop(context.Context, Spec) error
 	// Remove stops and removes the container, including its local data.
 	Remove(context.Context, Spec) error
+}
+
+// NewRuntime creates the container runtime selected by the server configuration.
+func NewRuntime(cfg *config.Config) (Runtime, error) {
+	switch cfg.Runtime {
+	case "wslc":
+		return NewWSLC(strings.TrimSpace(cfg.WorkerAPIKey)), nil
+	case "docker":
+		return NewDocker(), nil
+	default:
+		return nil, fmt.Errorf("invalid runtime %q", cfg.Runtime)
+	}
 }

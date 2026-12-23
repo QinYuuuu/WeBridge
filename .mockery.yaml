@@ -16,6 +16,7 @@ packages:
   webridge/apps/server/builder/worker:
     interfaces:
       Client:
+      ClientFactory:
   webridge/apps/server/component:
     interfaces:
       ImageBuild:

@@ -124,7 +124,11 @@ func TestPreviewUnavailable(t *testing.T) {
 	f.instances.EXPECT().FindByPublicID(ctx, "a").Return(&database.Instance{State: "STOPPED"}, nil).Once()
 	_, err := f.OpenPreview(ctx, "a", "page", "key")
 	require.ErrorIs(t, err, types.ErrNotRunning)
-	f.clientForPort = nil
-	_, err = f.OpenPreview(ctx, "a", "page", "key")
+	disabled := NewInstanceComponentWithRuntime(f.runtime, "")
+	_, err = disabled.OpenPreview(ctx, "a", "page", "key")
+	require.ErrorIs(t, err, types.ErrPreviewDisabled)
+	_, err = disabled.PreviewFrame(ctx, "a", "pv_1", "page")
+	require.ErrorIs(t, err, types.ErrPreviewDisabled)
+	_, err = disabled.OpenControl(ctx, "a", "pv_1", "page")
 	require.ErrorIs(t, err, types.ErrPreviewDisabled)
 }
