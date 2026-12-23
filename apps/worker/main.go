@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,7 +27,11 @@ func run() error {
 	if apiKey == "" {
 		log.Print("WEBRIDGE_API_KEY is unset, only /health is available")
 	}
-	listener, err := net.Listen("tcp4", ":18080")
+	port, err := strconv.ParseUint(os.Getenv("WEBRIDGE_WORKER_PORT"), 10, 16)
+	if err != nil || port == 0 {
+		return fmt.Errorf("invalid WEBRIDGE_WORKER_PORT")
+	}
+	listener, err := net.Listen("tcp4", fmt.Sprintf(":%d", port))
 	if err != nil {
 		return err
 	}

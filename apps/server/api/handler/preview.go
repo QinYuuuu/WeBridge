@@ -10,7 +10,7 @@ import (
 	"webridge/apps/server/common/types"
 )
 
-func localPreview(r *http.Request) bool {
+func localRequest(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.Host)
 	if err != nil {
 		host = r.Host
@@ -22,7 +22,7 @@ func localPreview(r *http.Request) bool {
 
 // Bind each preview to a random page secret. Never put it in an image URL.
 func (h *InstanceHandler) Preview(w http.ResponseWriter, r *http.Request) {
-	if !localPreview(r) {
+	if !localRequest(r) {
 		httpbase.Respond(w, 0, nil, types.ErrNotFound)
 		return
 	}

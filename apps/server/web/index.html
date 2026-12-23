@@ -31,7 +31,10 @@
           <h1>实例管理</h1>
           <p id="description">正在读取实例…</p>
         </div>
-        <button class="primary" id="add" disabled><span aria-hidden="true">＋</span> 创建实例</button>
+        <div class="actions">
+          <button id="build" hidden>构建 Worker 镜像</button>
+          <button class="primary" id="add" disabled><span aria-hidden="true">＋</span> 创建实例</button>
+        </div>
       </div>
       <p id="error" role="alert" hidden></p>
       <section aria-label="实例列表">
@@ -67,6 +70,20 @@
           <button type="button" id="cancel">取消</button><button class="primary">创建</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="build-dialog" aria-labelledby="build-title">
+      <h2 id="build-title">构建 Worker 镜像</h2>
+      <p>使用本机 Go 工具链编译 Worker，复用 WSLC 中的微信环境，更新 <code>webridge/wechat:local</code>。运行中的实例不受影响。</p>
+      <label for="build-port">Worker 容器端口</label>
+      <input id="build-port" type="number" min="1" max="65535" placeholder="1–65535，例如 23100" required disabled />
+      <p>宿主机端口由 WSLC 自动分配，仅本机可访问。</p>
+      <p id="build-status" role="status"></p>
+      <pre id="build-log" aria-label="构建日志" tabindex="0" hidden></pre>
+      <p id="build-error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="build-close">关闭</button>
+        <button class="primary" id="build-start" disabled>开始构建</button>
+      </div>
     </dialog>
     <dialog id="details" aria-labelledby="instance-title">
       <div class="panel-head">

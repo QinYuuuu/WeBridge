@@ -15,7 +15,7 @@ import (
 // Browsers cannot add an X-Preview-Token header to a WebSocket. Authenticate
 // the first message before opening the Worker stream, never via the URL.
 func (h *InstanceHandler) Control(w http.ResponseWriter, r *http.Request) {
-	if !localPreview(r) || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") == "" || r.URL.RawQuery != "" {
+	if !localRequest(r) || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") == "" || r.URL.RawQuery != "" {
 		httpbase.Respond(w, 0, nil, types.ErrNotFound)
 		return
 	}
