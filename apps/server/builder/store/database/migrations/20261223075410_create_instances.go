@@ -10,7 +10,6 @@ type Instance struct {
 	ID         int64  `bun:",pk,autoincrement"`
 	PublicID   string `bun:",notnull,unique"`
 	Name       string `bun:",notnull"`
-	Profile    string `bun:",notnull,unique"`
 	CreateKey  string `bun:",notnull,unique"`
 	Desired    string `bun:",notnull,default:'STOPPED'"`
 	State      string `bun:",notnull,default:'STOPPED'"`

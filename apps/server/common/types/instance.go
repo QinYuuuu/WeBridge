@@ -5,7 +5,6 @@ import "errors"
 type Instance struct {
 	ID           string   `json:"instance_id"`
 	Name         string   `json:"name"`
-	Profile      string   `json:"profile_ref"`
 	Desired      string   `json:"desired_state"`
 	State        string   `json:"state"`
 	Boot         string   `json:"worker_boot_id,omitempty"`

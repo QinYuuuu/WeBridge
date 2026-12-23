@@ -2,26 +2,35 @@
 
 [English](README.md) | **简体中文**
 
-用浏览器创建、查看、启动和停止实例。每个运行实例使用独立的 Linux 容器和持久卷。当前[测试镜像](apps/worker/Dockerfile)只运行 Xvfb，健康检查验证显示可用、卷可写。**尚未接入微信登录和画面预览。** 原 Windows Node 服务和 `/local/*` 路由已移除。
+用浏览器创建、查看、启动和停止实例。[镜像](apps/worker/Dockerfile)在构建时安装 Linux 微信，启动时以普通用户在私有 Xvfb 显示中运行微信。**控制台暂不支持扫码登录和画面预览。** 原 Windows Node 服务和 `/local/*` 路由已移除。
 
 ## 启动
 
 使用 [go.mod](go.mod) 指定的 Go 工具链和 [WSL 自带的 `wslc.exe`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container)。其他平台默认选择的 Docker 后端目前仅为占位实现。在 Windows 上用 PowerShell 进入仓库根目录，运行以下命令。
 
 ```powershell
-wslc build -t webridge/xvfb-test:local apps/worker
+wslc build -t webridge/wechat:local apps/worker
 go run ./apps/server
 ```
 
-如果构建时无法拉取基础镜像，可在有该镜像的开发机运行 `docker save -o xvfb-test.tar webridge/xvfb-test:local`，将文件复制到 Windows 后运行 `wslc load --input xvfb-test.tar`。用 `wslc image ls` 确认标签，再启动服务。
+也可以在 Linux x86_64 上独立运行，无需挂载卷。
+
+```sh
+docker build -t webridge/wechat:local apps/worker
+docker run --rm --shm-size=256m webridge/wechat:local
+```
+
+构建会下载[微信官网](https://linux.weixin.qq.com/)的 x86_64 安装包并校验 SHA-256。官网更新后，核实新版安装包并用 `--build-arg WECHAT_SHA256=<新摘要>` 更新校验值。
+
+如果 WSLC 无法拉取基础镜像，可在有该镜像的开发机运行 `docker save -o wechat.tar webridge/wechat:local`，将文件复制到 Windows 后运行 `wslc load --input wechat.tar`。用 `wslc image ls` 确认标签，再启动服务。
 
 打开[实例管理页](http://127.0.0.1:3780)。服务仅监听本机回环地址，**没有登录、权限控制或用户隔离**。能访问端口的程序都可以管理全部实例，请勿对外转发。
 
 服务启动时读取当前工作目录的 `config.toml`，文件不存在时使用默认值。可参考 [config.example.toml](config.example.toml) 在文件开头设置 `port`（默认 `3780`）、`runtime` 和 `db_path`。修改后重启服务。原有的 `PORT` 环境变量及 `-runtime`、`-db` 参数已停用。
 
 - 新实例默认停止。启动后，显示健康检查通过才进入 `RUNNING`。微信登录状态始终为 `UNKNOWN`。
-- 停止会移除容器并保留卷。再次启动会挂载同一卷。退出控制中心不会停止容器。
-- `db_path` 留空时，WSLC 使用 `.webridge/instances-wslc.db`。每套数据使用一个控制中心进程。启动时会核对实例记录、容器标签和卷，恢复未完成的启停请求。
+- 新容器不挂载数据卷。**停止实例会删除容器及其中的微信数据**，下次启动会创建全新的微信环境。退出控制中心不会停止容器。
+- `db_path` 留空时，WSLC 使用 `.webridge/instances-wslc.db`。每套数据使用一个控制中心进程。启动时会核对实例记录和容器身份，恢复未完成的启停请求。
 
 ## 接口
 
@@ -29,7 +38,7 @@ go run ./apps/server
 | --- | --- |
 | `POST /v1/instances` | 提交 `{"name":"测试实例"}` 或 `{}`，返回 201 和实例信息。名称最长 64 个字符 |
 | `GET /v1/instances` | 返回 `runtime` 和 `items` |
-| `GET /v1/instances/{id}` | 返回期望状态、实际状态、卷引用、运行代次和最近错误 |
+| `GET /v1/instances/{id}` | 返回期望状态、实际状态、运行代次和最近错误 |
 | `POST /v1/instances/{id}/start`、`POST /v1/instances/{id}/stop` | 提交 `{}`，返回 202、操作记录和查询地址 `Location` |
 | `GET /v1/operations/{id}` | 查询 `QUEUED`、`RUNNING`、`SUCCEEDED`、`FAILED` 或 `UNKNOWN_EFFECT` |
 

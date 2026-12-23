@@ -81,7 +81,7 @@ func (c *instanceComponentImpl) Close() error {
 
 func instanceDTO(i database.Instance) types.Instance {
 	return types.Instance{
-		ID: i.PublicID, Name: i.Name, Profile: i.Profile, Desired: i.Desired, State: i.State,
+		ID: i.PublicID, Name: i.Name, Desired: i.Desired, State: i.State,
 		Boot: i.Boot, Generation: i.Generation, LastError: i.LastError, Pending: i.Pending,
 		Created: i.CreatedAt, Updated: i.UpdatedAt, Login: "UNKNOWN", Capabilities: []string{},
 	}
@@ -100,8 +100,7 @@ func (c *instanceComponentImpl) Create(ctx context.Context, key, name string) (t
 		return types.Instance{}, types.ErrInvalid
 	}
 	i, err := c.instances.Create(ctx, &database.Instance{
-		PublicID: "inst_" + uuid.NewString(), Profile: "webridge-" + uuid.NewString(),
-		CreateKey: key, Name: name,
+		PublicID: "inst_" + uuid.NewString(), CreateKey: key, Name: name,
 	})
 	if err != nil {
 		return types.Instance{}, err
