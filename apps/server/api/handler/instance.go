@@ -15,7 +15,7 @@ import (
 
 type InstanceHandler struct {
 	instances component.InstanceComponent
-	build     *component.ImageBuild
+	build     component.ImageBuild
 	mode      string
 }
 
@@ -28,7 +28,11 @@ func NewInstanceHandler(cfg *config.Config) (*InstanceHandler, error) {
 }
 
 func NewInstanceHandlerWithComponent(instances component.InstanceComponent, mode string) *InstanceHandler {
-	return &InstanceHandler{instances: instances, mode: mode, build: component.NewImageBuild()}
+	return NewInstanceHandlerWithComponents(instances, component.NewImageBuild(), mode)
+}
+
+func NewInstanceHandlerWithComponents(instances component.InstanceComponent, build component.ImageBuild, mode string) *InstanceHandler {
+	return &InstanceHandler{instances: instances, build: build, mode: mode}
 }
 
 func (h *InstanceHandler) Run(ctx context.Context) {
@@ -46,18 +50,11 @@ func (h *InstanceHandler) WorkerImageBuild(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if r.Method == http.MethodPost {
-		var req struct {
-			Port uint16 `json:"port"`
-		}
-		key, ok := writeRequest(w, r, &req)
+		key, ok := writeRequest(w, r, &struct{}{})
 		if !ok {
 			return
 		}
-		if req.Port == 0 {
-			httpbase.Respond(w, 0, nil, types.ErrInvalid)
-			return
-		}
-		httpbase.Respond(w, http.StatusAccepted, h.build.Start(key, req.Port), nil)
+		httpbase.Respond(w, http.StatusAccepted, h.build.Start(key), nil)
 		return
 	}
 	httpbase.Respond(w, http.StatusOK, h.build.Status(), nil)

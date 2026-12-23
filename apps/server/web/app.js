@@ -93,7 +93,6 @@ function row(item) {
 
 const buildDialog = byId('build-dialog')
 const buildStart = byId('build-start')
-const buildPort = byId('build-port')
 const buildLabels = {
   IDLE: '离线构建需要本地微信镜像和已缓存的 Go 依赖。',
   RUNNING: '正在构建，关闭窗口后会继续运行。',
@@ -105,18 +104,13 @@ let buildPending = false
 
 async function updateBuild(start = false) {
   if (buildPending) return
-  if (start && !buildPort.reportValidity()) return
   clearTimeout(buildTimer)
   buildPending = true
   buildStart.disabled = true
-  buildPort.disabled = true
   byId('build-error').hidden = true
   try {
-    const body = start ? { port: buildPort.valueAsNumber } : undefined
-    const { state, log, port } = await request('worker-image/build', body)
+    const { state, log } = await request('worker-image/build', start ? {} : undefined)
     const running = state === 'RUNNING'
-    buildPort.value = port || ''
-    buildPort.disabled = running
     byId('build').textContent = running ? '查看构建进度' : '构建 Worker 镜像'
     byId('build-status').textContent = buildLabels[state]
     byId('build-status').classList.toggle('fault', state === 'FAILED')

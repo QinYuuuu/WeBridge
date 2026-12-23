@@ -31,34 +31,31 @@ try {
     // Exercise the WSLC controls without replacing a developer's local image.
     let state = 'IDLE'
     let starts = 0
-    let port = 0
     await page.route('**/v1/instances', (route) =>
       route.fulfill({ json: { runtime: 'wslc', items: [] } }),
     )
     await page.route('**/v1/worker-image/build', (route) => {
       const post = route.request().method() === 'POST'
       if (post) {
-        assert.deepEqual(route.request().postDataJSON(), { port: 23100 })
-        port = 23100
+        assert.deepEqual(route.request().postDataJSON(), {})
         assert(route.request().headers()['idempotency-key'])
         starts++
         state = 'RUNNING'
       }
-      return route.fulfill({ status: post ? 202 : 200, json: { state, port, log: 'WSLC <step> ' + state } })
+      return route.fulfill({ status: post ? 202 : 200, json: { state, log: 'WSLC <step> ' + state } })
     })
     await page.reload()
     await click('构建 Worker 镜像')
-    await click('开始构建')
-    assert.equal(starts, 0)
-    await page.getByLabel('Worker 容器端口').fill('23100')
+    assert.equal(await page.locator('#build-dialog input').count(), 0)
     await click('开始构建')
     await page.getByText('WSLC <step> RUNNING').waitFor()
+    assert.equal(starts, 1)
     assert(await page.locator('#build-start').isDisabled())
     await click('关闭')
     await page.setViewportSize({ width: 375, height: 800 })
     await page.reload()
     await click('查看构建进度')
-    assert.equal(await page.getByLabel('Worker 容器端口').inputValue(), '23100')
+    await page.getByText('WSLC <step> RUNNING').waitFor()
     await check('build')
     state = 'FAILED'
     await page.getByText(/构建失败/).waitFor()

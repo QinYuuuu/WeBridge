@@ -15,4 +15,5 @@ packages:
       Client:
   webridge/apps/server/component:
     interfaces:
+      ImageBuild:
       InstanceComponent:

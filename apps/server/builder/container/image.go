@@ -14,7 +14,7 @@ const workerBase = "localhost/webridge/wechat:runtime"
 
 // BuildWorkerImage runs from the repository root. Keep the base tag stable
 // so successive updates do not stack layers on top of earlier Worker builds.
-func BuildWorkerImage(ctx context.Context, output io.Writer, port uint16) error {
+func BuildWorkerImage(ctx context.Context, output io.Writer) error {
 	const dockerfile = "apps/worker/Dockerfile"
 	if _, err := os.Stat(dockerfile); err != nil {
 		return fmt.Errorf("请在仓库根目录启动控制中心: %w", err)
@@ -41,9 +41,9 @@ func BuildWorkerImage(ctx context.Context, output io.Writer, port uint16) error 
 		return fmt.Errorf("请检查本机 Go 工具链和 Worker 依赖缓存: %w", err)
 	}
 
-	fmt.Fprintf(output, "使用本地基础镜像打包 %s，容器端口 %d/tcp…\n", workerImage, port)
+	fmt.Fprintf(output, "使用本地基础镜像打包 %s…\n", workerImage)
 	pack := exec.CommandContext(ctx, "wslc.exe", "build", "--progress", "plain",
-		"--build-arg", fmt.Sprintf("WORKER_PORT=%d", port), "-f", dockerfile, "-t", workerImage, dir)
+		"-f", dockerfile, "-t", workerImage, dir)
 	pack.Stdout, pack.Stderr = output, output
 	pack.WaitDelay = 3 * time.Second
 	return pack.Run()
