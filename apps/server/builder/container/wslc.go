@@ -7,11 +7,11 @@ import (
 	"strings"
 )
 
-const workerImage = "webridge/xvfb-test:local"
+const workerImage = "webridge/wechat:local"
 
 type wslc struct{}
 
-// NewWSLC uses the native WSL container CLI and its own image and volume store.
+// NewWSLC uses the native WSL container CLI and its image store.
 func NewWSLC() Runtime {
 	return &wslc{}
 }
@@ -36,11 +36,8 @@ func (*wslc) Inspect(ctx context.Context, spec Spec) (State, error) {
 type containerInfo struct {
 	ID, Name string
 	Config   struct{ Labels map[string]string }
-	Mounts   []struct {
-		Type, Name, Destination string
-		ReadWrite               bool
-	}
-	State struct {
+	Mounts   []json.RawMessage
+	State    struct {
 		Running   bool
 		StartedAt string
 		Health    struct{ Status string }
@@ -56,46 +53,31 @@ func parseInspect(data, id string, spec Spec) (State, error) {
 		return State{}, ErrMismatch
 	}
 	ctr := entries[0]
-	if ctr.ID != id || ctr.Name != "/webridge-"+spec.InstanceID ||
-		ctr.Config.Labels["webridge.instance"] != spec.InstanceID ||
-		ctr.Config.Labels["webridge.profile"] != spec.Profile {
+	if len(ctr.Mounts) != 0 || ctr.ID != id || ctr.Name != "/webridge-"+spec.InstanceID ||
+		ctr.Config.Labels["webridge.instance"] != spec.InstanceID {
 		return State{}, ErrMismatch
 	}
-	for _, m := range ctr.Mounts {
-		if m.Type == "volume" && m.Name == spec.Profile && m.Destination == "/profile" && m.ReadWrite {
-			return State{
-				Exists: true, Running: ctr.State.Running,
-				BootID:   ctr.ID + "@" + ctr.State.StartedAt,
-				Ready:    ctr.State.Health.Status == "healthy",
-				Starting: ctr.State.Health.Status == "starting",
-			}, nil
-		}
-	}
-	return State{}, ErrMismatch
+	return State{
+		Exists: true, Running: ctr.State.Running,
+		BootID:   ctr.ID + "@" + ctr.State.StartedAt,
+		Ready:    ctr.State.Health.Status == "healthy",
+		Starting: ctr.State.Health.Status == "starting",
+	}, nil
 }
 
 func (*wslc) Start(ctx context.Context, spec Spec) error {
-	used, err := runWSLC(ctx, "container", "ls", "--all", "--quiet", "--filter", "volume="+spec.Profile)
-	if err != nil {
-		return err
-	}
-	if used != "" {
-		return ErrProfileInUse
-	}
-	if _, err = runWSLC(ctx, "image", "inspect", workerImage); err != nil {
+	if _, err := runWSLC(ctx, "image", "inspect", workerImage); err != nil {
 		return ErrImageUnavailable
 	}
-	_, err = runWSLC(ctx, "run", "--detach", "--pull", "never",
+	_, err := runWSLC(ctx, "run", "--detach", "--pull", "never",
 		"--name", "webridge-"+spec.InstanceID,
 		"--label", "webridge.instance="+spec.InstanceID,
-		"--label", "webridge.profile="+spec.Profile,
-		"--network", "none", "--memory", "512m", "--cpus", "1",
-		"--mount", "type=volume,source="+spec.Profile+",target=/profile",
+		"--memory", "1g", "--shm-size", "256m", "--cpus", "1",
 		workerImage)
 	return err
 }
 
-// Remove only the inspected container. The named volume survives a rebuild.
+// Remove only the inspected container.
 func (w *wslc) Stop(ctx context.Context, spec Spec) error {
 	state, err := w.Inspect(ctx, spec)
 	if err != nil || !state.Exists {

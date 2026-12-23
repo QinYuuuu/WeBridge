@@ -12,7 +12,6 @@ type Instance struct {
 	ID         int64 `bun:",pk,autoincrement"`
 	PublicID   string
 	Name       string
-	Profile    string
 	CreateKey  string `json:"-"`
 	Desired    string
 	State      string
@@ -48,7 +47,7 @@ func (s *instanceStoreImpl) Create(ctx context.Context, instance *Instance) (*In
 	t := now()
 	instance.CreatedAt, instance.UpdatedAt = t, t
 	err := s.db.Core.NewInsert().Model(instance).
-		Column("public_id", "name", "profile", "create_key", "created_at", "updated_at").
+		Column("public_id", "name", "create_key", "created_at", "updated_at").
 		On("CONFLICT (create_key) DO NOTHING").Returning("*").Scan(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		var existing Instance

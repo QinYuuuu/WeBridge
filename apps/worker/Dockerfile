@@ -1,10 +1,27 @@
-# Test worker for the instance lifecycle. Does not contain WeChat.
-ARG BASE=alpine:3.22
+ARG BASE=debian:bookworm-slim
 FROM ${BASE}
-RUN apk add --no-cache xvfb xauth xdpyinfo \
-    && adduser -D -u 10001 worker \
-    && mkdir /profile && chown worker:worker /profile
+
+# The upstream package only declares its font dependency.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl dbus-daemon fonts-noto-cjk tini \
+        xauth x11-utils xvfb \
+        libasound2 libatomic1 libegl1 libgbm1 libgl1 libgtk-3-0 libnss3 \
+        libpulse0 libsecret-1-0 libxkbcommon-x11-0 libxss1 libxtst6 \
+        libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+        libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 \
+    && rm -rf /var/lib/apt/lists/*
+
+# WeChat 4.1.13.29 for Linux x86_64. Tencent updates the file at this URL.
+ARG WECHAT_SHA256=d5b21c6e21186a58b2c2fd41712a4ef90f9452735931a6b8500e85c5b0913b0b
+RUN curl -fsSL --retry 3 -o /tmp/wechat.deb \
+        https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb \
+    && echo "$WECHAT_SHA256  /tmp/wechat.deb" | sha256sum -c - \
+    && dpkg -i /tmp/wechat.deb && rm /tmp/wechat.deb \
+    && test -x /usr/bin/wechat
+
+RUN useradd --create-home --uid 10001 worker
 USER worker
-ENV DISPLAY=:99 XAUTHORITY=/tmp/.Xauthority
-HEALTHCHECK --interval=2s --timeout=2s --retries=5 CMD xdpyinfo >/dev/null && test -w /profile
-CMD ["sh", "-ec", "umask 077; touch \"$XAUTHORITY\"; xauth add \"$DISPLAY\" . $(od -An -N16 -tx1 /dev/urandom | tr -d ' '); exec Xvfb \"$DISPLAY\" -screen 0 1280x720x24 -nolisten tcp -auth \"$XAUTHORITY\""]
+WORKDIR /home/worker
+ENV DISPLAY=:99 XAUTHORITY=/home/worker/.Xauthority LANG=C.UTF-8
+HEALTHCHECK --interval=2s --timeout=2s --retries=5 CMD xdpyinfo >/dev/null
+CMD ["tini", "-g", "--", "sh", "-ec", "umask 077; touch \"$XAUTHORITY\"; exec xvfb-run -f \"$XAUTHORITY\" -s '-screen 0 1280x720x24 -nolisten tcp' dbus-run-session -- /usr/bin/wechat"]

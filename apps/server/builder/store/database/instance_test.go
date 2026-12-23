@@ -18,7 +18,7 @@ func TestFinishOnlyAppliesToCurrentOperation(t *testing.T) {
 	defer db.Close()
 	instances, operations := database.NewInstanceStore(), database.NewOperationStore()
 	initial, err := instances.Create(ctx, &database.Instance{
-		PublicID: "i1", Name: "实例 'A'", Profile: "p1", CreateKey: "create",
+		PublicID: "i1", Name: "实例 'A'", CreateKey: "create",
 	})
 	require.NoError(t, err)
 	require.Equal(t, "STOPPED", initial.State)
@@ -61,7 +61,7 @@ func TestEnqueueRollsBackOnInstanceUpdateFailure(t *testing.T) {
 	defer db.Close()
 	instances := database.NewInstanceStoreWithDB(db)
 	operations := database.NewOperationStoreWithDB(db)
-	i, err := instances.Create(ctx, &database.Instance{PublicID: "i1", Profile: "p1", CreateKey: "create"})
+	i, err := instances.Create(ctx, &database.Instance{PublicID: "i1", CreateKey: "create"})
 	require.NoError(t, err)
 	_, err = db.Core.ExecContext(ctx, `CREATE TRIGGER fail_enqueue BEFORE UPDATE ON instances
 		BEGIN SELECT RAISE(ABORT, 'failed to enqueue'); END`)

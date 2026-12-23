@@ -9,7 +9,6 @@ import (
 
 type Spec struct {
 	InstanceID string
-	Profile    string
 }
 
 type State struct {
@@ -22,13 +21,12 @@ type State struct {
 
 var (
 	ErrMismatch         = errors.New("container identity mismatch")
-	ErrProfileInUse     = errors.New("profile already in use")
 	ErrImageUnavailable = errors.New("runtime image unavailable")
 )
 
 type Runtime interface {
 	Inspect(context.Context, Spec) (State, error)
 	Start(context.Context, Spec) error
-	// Stop releases the environment but retains the profile.
+	// Stop removes the container and its local WeChat data.
 	Stop(context.Context, Spec) error
 }

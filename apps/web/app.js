@@ -12,10 +12,9 @@ const labels = {
 const faults = {
   INSTANCE_BUSY: '实例正在执行其他操作，请稍后再试。',
   RUNTIME_UNAVAILABLE: '请检查容器运行环境。',
-  IMAGE_UNAVAILABLE: '请先构建 Xvfb 测试镜像。',
-  PROFILE_IN_USE: '数据卷已被占用。',
+  IMAGE_UNAVAILABLE: '请先构建微信镜像 webridge/wechat:local。',
   DISPLAY_UNAVAILABLE: '无法连接虚拟显示。',
-  CONTAINER_MISMATCH: '容器标签或数据卷与记录不符。',
+  CONTAINER_MISMATCH: '容器标识或挂载配置与记录不符。',
   WORKER_MISSING: '没有找到运行中的容器。',
 }
 
@@ -86,9 +85,9 @@ async function refresh(force = false) {
     const data = await request('')
     if (current !== revision) return
     const { items, runtime } = data
-    byId('runtime').textContent = { mock: '模拟环境', docker: 'Docker · Xvfb', wslc: 'WSLC · Xvfb' }[runtime] ?? runtime
+    byId('runtime').textContent = { mock: '模拟环境', docker: 'Docker', wslc: 'WSLC · Linux 微信' }[runtime] ?? runtime
     byId('description').textContent =
-      runtime === 'mock' ? '当前仅模拟实例启停，不会启动微信。' : '测试容器仅运行虚拟显示，尚未接入微信。'
+      runtime === 'mock' ? '当前仅模拟实例启停，不会启动微信。' : '停止实例会清除容器内的微信数据。控制台暂不支持扫码登录和画面预览。'
     byId('add').disabled = false
     byId('count').textContent =
       '全部实例 · ' + items.length + '　运行中 · ' + items.filter((i) => i.state === 'RUNNING').length

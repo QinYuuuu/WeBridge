@@ -19,7 +19,7 @@ func TestAutoIncrementIDsAndReopen(t *testing.T) {
 	operations := database.NewOperationStoreWithDB(db)
 	for j, name := range []string{"alpha", "beta"} {
 		i, err := instances.Create(ctx, &database.Instance{
-			PublicID: "inst_" + name, Name: name, Profile: "p_" + name, CreateKey: name,
+			PublicID: "inst_" + name, Name: name, CreateKey: name,
 		})
 		require.NoError(t, err)
 		require.Equal(t, int64(j+1), i.ID)

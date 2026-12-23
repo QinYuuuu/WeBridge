@@ -24,7 +24,7 @@ func newRuntime(mode string) (container.Runtime, error) {
 // Periodic inspection is read-only. A pending operation or startup recovery
 // may change the environment after checking its current state.
 func (c *instanceComponentImpl) syncContainer(ctx context.Context, i types.Instance, apply bool) types.Observation {
-	spec := container.Spec{InstanceID: i.ID, Profile: i.Profile}
+	spec := container.Spec{InstanceID: i.ID}
 	state, err := c.runtime.Inspect(ctx, spec)
 	if err != nil {
 		return runtimeFailure(i, err)
@@ -73,8 +73,6 @@ func runtimeFailure(i types.Instance, err error) types.Observation {
 	switch {
 	case errors.Is(err, container.ErrMismatch):
 		return types.Observation{State: "ERROR", Fault: "CONTAINER_MISMATCH"}
-	case errors.Is(err, container.ErrProfileInUse):
-		return types.Observation{State: "ERROR", Fault: "PROFILE_IN_USE"}
 	case errors.Is(err, container.ErrImageUnavailable):
 		return types.Observation{State: "ERROR", Fault: "IMAGE_UNAVAILABLE"}
 	default:

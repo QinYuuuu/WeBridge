@@ -1,6 +1,6 @@
 # WeBridge design and contracts
 
-The [Go control center](../README.md) manages isolated Xvfb test containers. The [architecture](architecture.md) covers the current instance lifecycle and future WeChat integration, authorization and automation.
+The [Go control center](../README.md) manages isolated containers running WeChat for Linux on Xvfb. The [architecture](architecture.md) covers the current instance lifecycle and future WeChat integration, authorization and automation.
 
 ## Reading guide
 

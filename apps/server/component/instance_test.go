@@ -47,7 +47,7 @@ func TestConcurrentSubmissionAndRecovery(t *testing.T) {
 	require.NoError(t, err)
 	b, err := c.Create(ctx, "key2", "beta")
 	require.NoError(t, err)
-	require.NotEqual(t, a.Profile, b.Profile)
+	require.NotEqual(t, a.ID, b.ID)
 	const n = 16
 	var wg sync.WaitGroup
 	ops := make([]types.Operation, n)
@@ -66,7 +66,7 @@ func TestConcurrentSubmissionAndRecovery(t *testing.T) {
 	c, err = newInstanceComponent(path, runtime)
 	require.NoError(t, err)
 	defer c.Close()
-	spec := container.Spec{InstanceID: a.ID, Profile: a.Profile}
+	spec := container.Spec{InstanceID: a.ID}
 	// The container was started before a crash. Recover without starting it twice.
 	runtime.EXPECT().Inspect(mock.Anything, spec).Return(container.State{Exists: true, Running: true, Ready: true, BootID: "boot1"}, nil).Twice()
 	runtime.EXPECT().Inspect(mock.Anything, spec).Return(container.State{Exists: true, Running: true, Ready: true, BootID: "boot2"}, nil).Once()
@@ -77,7 +77,7 @@ func TestConcurrentSubmissionAndRecovery(t *testing.T) {
 		current, err := c.Get(ctx, a.ID)
 		require.NoError(t, err)
 		require.Equal(t, generation, current.Generation)
-		require.Equal(t, a.Profile, current.Profile)
+		require.Equal(t, a.ID, current.ID)
 	}
 	replay, err := c.Submit(ctx, a.ID, "start", "same")
 	require.NoError(t, err)
@@ -91,7 +91,7 @@ func TestFailedAndUnconfirmedStarts(t *testing.T) {
 		fault  error
 		status string
 	}{
-		{container.ErrProfileInUse, "FAILED"},
+		{container.ErrImageUnavailable, "FAILED"},
 		{errors.New("lost connection"), "UNKNOWN_EFFECT"},
 	} {
 		t.Run(tc.status, func(t *testing.T) {
