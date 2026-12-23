@@ -75,6 +75,10 @@ func TestWSLCWorker(t *testing.T) {
 		containerID, _, _ := strings.Cut(state.BootID, "@")
 		if generation == 1 {
 			firstID = containerID
+			listing, err := exec.CommandContext(ctx, "wslc.exe", "container", "ls", "--no-trunc",
+				"--filter", "name=^/webridge-"+instance.ID+"$").Output()
+			require.NoError(t, err)
+			require.Contains(t, string(listing), "webridge/wechat:local")
 			require.NoError(t, exec.CommandContext(ctx, "wslc.exe", "exec", firstID, "touch", "/tmp/webridge-test-marker").Run())
 		} else {
 			require.Equal(t, firstID, containerID)

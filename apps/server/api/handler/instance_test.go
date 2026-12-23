@@ -18,9 +18,9 @@ import (
 
 const key = "test-key-0123456789"
 
-func newHandler(t *testing.T) (*handler.InstanceHandler, *mockcomponent.MockInstanceComponent) {
+func newHandler(t *testing.T) (*handler.InstanceHandler, *mockcomponent.MockInstance) {
 	t.Helper()
-	c := mockcomponent.NewMockInstanceComponent(t)
+	c := mockcomponent.NewMockInstance(t)
 	return handler.NewInstanceHandlerWithComponent(c, "wslc"), c
 }
 

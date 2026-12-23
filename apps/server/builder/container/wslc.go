@@ -116,8 +116,8 @@ func (w *wslc) Start(ctx context.Context, spec Spec) error {
 	if w.apiKey != "" {
 		args = append(args, "--env", "WEBRIDGE_API_KEY", "--publish", "127.0.0.1::"+images[0].imagePort())
 	}
-	// Pin the inspected image in case another build replaces the local tag.
-	cmd := exec.CommandContext(ctx, "wslc.exe", append(args, images[0].ID)...)
+	// WSLC displays the image reference passed to run in its container list.
+	cmd := exec.CommandContext(ctx, "wslc.exe", append(args, workerImage)...)
 	// Only the launch subprocess needs the key. Keep it out of command arguments.
 	cmd.Env = append(cmd.Environ(), "WEBRIDGE_API_KEY="+w.apiKey)
 	return cmd.Run()

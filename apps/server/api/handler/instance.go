@@ -14,7 +14,7 @@ import (
 )
 
 type InstanceHandler struct {
-	instances component.InstanceComponent
+	instances component.Instance
 	build     component.ImageBuild
 	mode      string
 }
@@ -27,11 +27,11 @@ func NewInstanceHandler(cfg *config.Config) (*InstanceHandler, error) {
 	return NewInstanceHandlerWithComponent(instances, cfg.Runtime), nil
 }
 
-func NewInstanceHandlerWithComponent(instances component.InstanceComponent, mode string) *InstanceHandler {
+func NewInstanceHandlerWithComponent(instances component.Instance, mode string) *InstanceHandler {
 	return NewInstanceHandlerWithComponents(instances, component.NewImageBuild(), mode)
 }
 
-func NewInstanceHandlerWithComponents(instances component.InstanceComponent, build component.ImageBuild, mode string) *InstanceHandler {
+func NewInstanceHandlerWithComponents(instances component.Instance, build component.ImageBuild, mode string) *InstanceHandler {
 	return &InstanceHandler{instances: instances, build: build, mode: mode}
 }
 
