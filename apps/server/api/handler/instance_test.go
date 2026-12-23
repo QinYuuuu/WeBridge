@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	mockcomponent "webridge/_mocks/webridge/apps/server/component"
+	mockcomponent "webridge/apps/server/_mocks/webridge/apps/server/component"
 	"webridge/apps/server/api/handler"
 	"webridge/apps/server/common/types"
 )

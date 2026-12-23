@@ -17,6 +17,8 @@ type State struct {
 	Starting bool
 	Ready    bool
 	BootID   string
+	// WorkerPort is zero when there is no unique IPv4 loopback binding.
+	WorkerPort uint16
 }
 
 var (

@@ -31,6 +31,26 @@ $frame.RawContentLength
 
 后两个接口只接受 `Authorization: Bearer <API_KEY>`。密钥缺失、错误或容器未配置密钥时返回 401。所有响应设置 `Cache-Control: no-store`。Worker 通过 X-Resource 核对窗口归属，使用 XComposite 采集窗口，不采集整个桌面。窗口可见无法证明账号已登录，当前 `login_state` 始终为 `UNKNOWN`。画面可能包含二维码和聊天内容，请勿记录或保存。此接口仅供本机控制中心和开发验收使用。
 
+### 从控制中心查询
+
+设置密钥后，使用 `GET /v1/instances/{id}` 查询运行中的实例。控制中心会先核对容器归属、启动标识和端口映射。下面是详情响应中新增字段的示例。
+
+```json
+{
+  "wechat": {
+    "display_ready": true,
+    "process_running": true,
+    "window_ready": true,
+    "login_state": "UNKNOWN",
+    "window": {"width": 292, "height": 396}
+  }
+}
+```
+
+查询失败时保留实例的生命周期状态，另用 `worker_error` 报告 `WORKER_UNAVAILABLE`（核对容器和端口）、`WORKER_UNAUTHORIZED`（核对密钥）、`WORKER_TIMEOUT` 或 `WORKER_INVALID_RESPONSE`。实例停止、正在启停或控制中心未设置密钥时不查询。控制中心不会把密钥或 Worker 端口返回给浏览器。
+
+Windows 下，准备好本地镜像后，运行 `go test -tags wslc -run '^TestWSLCWorker$' -count=1 -v ./tests/integration`。测试会重新打开临时 SQLite 文件，验证待执行操作的恢复、微信状态、PNG、停止和重建。测试不会记录画面。
+
 ## Linux 容器的启动顺序
 
 1. **取得实例使用权**。调度器核对 `instance_id`、期望状态和现有容器。已有运行中的容器时复用它。复用相同请求的操作记录，避免并发拉起微信。

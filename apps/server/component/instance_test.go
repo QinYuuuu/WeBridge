@@ -2,117 +2,125 @@ package component
 
 import (
 	"errors"
-	"path/filepath"
-	"sync"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	mockcontainer "webridge/_mocks/webridge/apps/server/builder/container"
+	mockcontainer "webridge/apps/server/_mocks/webridge/apps/server/builder/container"
+	mockdb "webridge/apps/server/_mocks/webridge/apps/server/builder/store/database"
+	mockworker "webridge/apps/server/_mocks/webridge/apps/server/builder/worker"
 	"webridge/apps/server/builder/container"
-	"webridge/apps/server/common/config"
+	"webridge/apps/server/builder/store/database"
+	"webridge/apps/server/builder/worker"
 	"webridge/apps/server/common/types"
 )
 
-func TestNewInstanceComponent(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "instances.db")
-	c, err := NewInstanceComponent(&config.Config{Runtime: "invalid", DBPath: path})
-	require.ErrorContains(t, err, "invalid runtime")
-	require.Nil(t, c)
-	require.NoFileExists(t, path)
+type componentFixture struct {
+	*instanceComponentImpl
+	instances  *mockdb.MockInstanceStore
+	operations *mockdb.MockOperationStore
+	runtime    *mockcontainer.MockRuntime
+	client     *mockworker.MockClient
+}
 
-	c, err = NewInstanceComponent(&config.Config{Runtime: "wslc", DBPath: t.TempDir()})
-	require.Error(t, err)
-	require.Nil(t, c)
+func newFixture(t *testing.T) *componentFixture {
+	t.Helper()
+	f := &componentFixture{
+		instances:  mockdb.NewMockInstanceStore(t),
+		operations: mockdb.NewMockOperationStore(t),
+		runtime:    mockcontainer.NewMockRuntime(t),
+		client:     mockworker.NewMockClient(t),
+	}
+	f.instanceComponentImpl = &instanceComponentImpl{
+		instances: f.instances, operations: f.operations, runtime: f.runtime,
+		wake: make(chan struct{}, 1),
+		clientForPort: func(port uint16) worker.Client {
+			require.Equal(t, uint16(62151), port)
+			return f.client
+		},
+	}
+	return f
+}
 
-	for _, mode := range []string{"wslc", "docker"} {
-		t.Run(mode, func(t *testing.T) {
-			c, err := NewInstanceComponent(&config.Config{Runtime: mode, DBPath: ":memory:"})
+func TestCreate(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	f.instances.EXPECT().Create(ctx, mock.MatchedBy(func(i *database.Instance) bool {
+		return i.CreateKey == "key" && i.Name == "alpha" && strings.HasPrefix(i.PublicID, "inst_")
+	})).Return(&database.Instance{PublicID: "a", Name: "alpha", State: "STOPPED"}, nil).Once()
+	item, err := f.Create(ctx, "key", "  alpha  ")
+	require.NoError(t, err)
+	require.Equal(t, "a", item.ID)
+	require.Equal(t, "STOPPED", item.State)
+	_, err = f.Create(ctx, "key", strings.Repeat("名", 65))
+	require.ErrorIs(t, err, types.ErrInvalid)
+}
+
+func TestSubmit(t *testing.T) {
+	for _, tc := range []struct{ kind, desired, state, result string }{
+		{"start", "RUNNING", "STARTING", "QUEUED"},
+		{"stop", "STOPPED", "STOPPING", "SUCCEEDED"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			f := newFixture(t)
+			ctx := t.Context()
+			op := &database.Operation{PublicID: "op1", Instance: &database.Instance{PublicID: "a"}, Kind: tc.kind, Status: tc.result}
+			f.operations.EXPECT().Enqueue(ctx, "a", mock.MatchedBy(func(o *database.Operation) bool {
+				return o.RequestKey == "key" && o.Kind == tc.kind && strings.HasPrefix(o.PublicID, "op_")
+			}), tc.desired, tc.state).Return(op, nil).Once()
+			result, err := f.Submit(ctx, "a", tc.kind, "key")
 			require.NoError(t, err)
-			defer c.Close()
-			_, err = c.Create(t.Context(), "key", "test")
+			require.Equal(t, "op1", result.ID)
+			require.Equal(t, tc.result == "QUEUED", len(f.wake) == 1)
+			f.operations.EXPECT().FindByPublicID(ctx, "op1").Return(op, nil).Once()
+			saved, err := f.Operation(ctx, "op1")
 			require.NoError(t, err)
+			require.Equal(t, result, saved)
 		})
 	}
 }
 
-func TestConcurrentSubmissionAndRecovery(t *testing.T) {
+func TestRecoverRunningContainer(t *testing.T) {
+	f := newFixture(t)
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "instances.db")
-	runtime := mockcontainer.NewMockRuntime(t)
-	c, err := newInstanceComponent(path, runtime)
-	require.NoError(t, err)
-	a, err := c.Create(ctx, "key", "alpha")
-	require.NoError(t, err)
-	b, err := c.Create(ctx, "key2", "beta")
-	require.NoError(t, err)
-	require.NotEqual(t, a.ID, b.ID)
-	const n = 16
-	var wg sync.WaitGroup
-	ops := make([]types.Operation, n)
-	errs := make([]error, n)
-	for j := range n {
-		wg.Go(func() { ops[j], errs[j] = c.Submit(ctx, a.ID, "start", "same") })
+	i := database.Instance{PublicID: "a", Desired: "RUNNING", State: "STARTING", Pending: "op1"}
+	f.operations.EXPECT().MarkRunning(ctx, "op1").Return(nil).Once()
+	first := database.Instance{PublicID: "a", Desired: "RUNNING", State: "RUNNING", Pending: "op1", Boot: "boot1", Generation: 1}
+	f.instances.EXPECT().Finish(ctx, &first, "SUCCEEDED", "confirmed").Return(nil).Once()
+	replaced := first
+	replaced.Boot, replaced.Generation, replaced.Pending = "boot2", 2, ""
+	f.instances.EXPECT().Finish(ctx, &replaced, "SUCCEEDED", "confirmed").Return(nil).Once()
+	for n, boot := range []string{"boot1", "boot1", "boot2"} {
+		f.runtime.EXPECT().Inspect(mock.Anything, container.Spec{InstanceID: "a"}).Return(
+			container.State{Exists: true, Running: true, Ready: true, BootID: boot}, nil).Once()
+		require.NoError(t, f.reconcile(ctx, &i, true))
+		require.Equal(t, []int{1, 1, 2}[n], i.Generation)
+		i.Pending = ""
 	}
-	wg.Wait()
-	for j := range n {
-		require.NoError(t, errs[j])
-		require.Equal(t, ops[0], ops[j])
-	}
-	require.NoError(t, c.operations.MarkRunning(ctx, ops[0].ID))
-	require.NoError(t, c.Close())
-
-	c, err = newInstanceComponent(path, runtime)
-	require.NoError(t, err)
-	defer c.Close()
-	spec := container.Spec{InstanceID: a.ID}
-	// The container was started before a crash. Recover without starting it twice.
-	runtime.EXPECT().Inspect(mock.Anything, spec).Return(container.State{Exists: true, Running: true, Ready: true, BootID: "boot1"}, nil).Twice()
-	runtime.EXPECT().Inspect(mock.Anything, spec).Return(container.State{Exists: true, Running: true, Ready: true, BootID: "boot2"}, nil).Once()
-	for _, generation := range []int{1, 1, 2} {
-		i, err := c.instances.FindByPublicID(ctx, a.ID)
-		require.NoError(t, err)
-		require.NoError(t, c.reconcile(ctx, i, true))
-		current, err := c.Get(ctx, a.ID)
-		require.NoError(t, err)
-		require.Equal(t, generation, current.Generation)
-		require.Equal(t, a.ID, current.ID)
-	}
-	replay, err := c.Submit(ctx, a.ID, "start", "same")
-	require.NoError(t, err)
-	require.Equal(t, ops[0].ID, replay.ID)
-	require.Equal(t, "SUCCEEDED", replay.Status)
 }
 
 func TestFailedAndUnconfirmedStarts(t *testing.T) {
-	ctx := t.Context()
 	for _, tc := range []struct {
-		fault  error
-		status string
+		err                          error
+		state, fault, status, effect string
 	}{
-		{container.ErrImageUnavailable, "FAILED"},
-		{errors.New("lost connection"), "UNKNOWN_EFFECT"},
+		{container.ErrImageUnavailable, "ERROR", "IMAGE_UNAVAILABLE", "FAILED", "none"},
+		{errors.New("lost connection"), "UNKNOWN", "RUNTIME_UNAVAILABLE", "UNKNOWN_EFFECT", "unknown"},
 	} {
 		t.Run(tc.status, func(t *testing.T) {
-			runtime := mockcontainer.NewMockRuntime(t)
-			c, err := newInstanceComponent(":memory:", runtime)
-			require.NoError(t, err)
-			defer c.Close()
-			i, err := c.Create(ctx, "a", "A")
-			require.NoError(t, err)
-			op, err := c.Submit(ctx, i.ID, "start", "key")
-			require.NoError(t, err)
-			pending, err := c.instances.FindByPublicID(ctx, i.ID)
-			require.NoError(t, err)
-			runtime.EXPECT().Inspect(mock.Anything, mock.Anything).Return(container.State{}, nil).Once()
-			runtime.EXPECT().Start(mock.Anything, mock.Anything).Return(tc.fault).Once()
-			require.NoError(t, c.reconcile(ctx, pending, false))
-			result, err := c.Submit(ctx, i.ID, "start", "key")
-			require.NoError(t, err)
-			require.Equal(t, op.ID, result.ID)
-			require.Equal(t, tc.status, result.Status)
-			require.NotContains(t, result.Error, "lost connection")
+			f := newFixture(t)
+			ctx := t.Context()
+			i := database.Instance{PublicID: "a", Desired: "RUNNING", State: "STARTING", Pending: "op1"}
+			expect := i
+			expect.State, expect.LastError = tc.state, tc.fault
+			spec := container.Spec{InstanceID: i.PublicID}
+			f.operations.EXPECT().MarkRunning(ctx, i.Pending).Return(nil).Once()
+			f.runtime.EXPECT().Inspect(mock.Anything, spec).Return(container.State{}, nil).Once()
+			f.runtime.EXPECT().Start(mock.Anything, spec).Return(tc.err).Once()
+			f.instances.EXPECT().Finish(ctx, &expect, tc.status, tc.effect).Return(nil).Once()
+			require.NoError(t, f.reconcile(ctx, &i, false))
 		})
 	}
 }

@@ -38,6 +38,8 @@ Set `WEBRIDGE_API_KEY` before starting the control center. WSLC passes this shar
 
 `GET /health` checks X11 and the WeChat process. Send `Authorization: Bearer <API_KEY>` for `GET /v1/wechat/status` (JSON) and `GET /v1/wechat/frame` (PNG). The worker captures only a single verified WeChat window. A frame may contain a sign-in code or private conversations. Keep it in memory. This key protects only the worker endpoints. The control center still has no authentication.
 
+The [server client](apps/server/builder/worker/client.go) discovers the current WSLC loopback port when reading a running instance with a configured key. `GET /v1/instances/{id}` includes a live `wechat` object or a separate `worker_error`. List requests skip Worker calls. The control center does not expose a frame endpoint.
+
 ## API
 
 | Request | Response |
@@ -57,8 +59,10 @@ POST requests require `Content-Type: application/json` and a 16–200 byte `Idem
 ```sh
 go test ./...
 go vet ./...
-# Regenerate test doubles after changing container.Runtime or component.InstanceComponent
+# Regenerate test doubles from the repository root after editing interfaces listed in .mockery.yaml
 go run github.com/vektra/mockery/v2@v2.53.8
 ```
+
+Mockery writes to [apps/server/_mocks](apps/server/_mocks/). Handler tests mock the component. Component unit tests use only builder mocks for the stores, container runtime and Worker client. SQLite integration tests and the opt-in WSLC test live in [tests/integration](tests/integration/).
 
 For development tools, install Node.js 22.13+ and run `npm ci`. Use `npm run check`, `npm test`, `npm run test:web` (Edge or `CHROME_PATH`) and `npm run validate`. The [session contract](packages/contracts/openapi.yaml) and its regression fixtures are separate from the running instance API. See the [architecture](docs/architecture.md) for future work.

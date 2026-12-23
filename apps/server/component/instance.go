@@ -3,6 +3,7 @@ package component
 import (
 	"context"
 	"log"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"webridge/apps/server/builder/container"
 	"webridge/apps/server/builder/store/database"
+	"webridge/apps/server/builder/worker"
 	"webridge/apps/server/common/config"
 	"webridge/apps/server/common/types"
 )
@@ -27,11 +29,12 @@ type InstanceComponent interface {
 }
 
 type instanceComponentImpl struct {
-	db         *database.DB
-	instances  database.InstanceStore
-	operations database.OperationStore
-	runtime    container.Runtime
-	wake       chan struct{}
+	db            *database.DB
+	instances     database.InstanceStore
+	operations    database.OperationStore
+	runtime       container.Runtime
+	clientForPort func(uint16) worker.Client
+	wake          chan struct{}
 }
 
 func NewInstanceComponent(cfg *config.Config) (InstanceComponent, error) {
@@ -46,6 +49,9 @@ func NewInstanceComponent(cfg *config.Config) (InstanceComponent, error) {
 	c, err := newInstanceComponent(path, rt)
 	if err != nil {
 		return nil, err
+	}
+	if key := strings.TrimSpace(os.Getenv("WEBRIDGE_API_KEY")); key != "" {
+		c.clientForPort = func(port uint16) worker.Client { return worker.NewClient(port, key) }
 	}
 	return c, nil
 }
@@ -113,7 +119,11 @@ func (c *instanceComponentImpl) Get(ctx context.Context, id string) (types.Insta
 	if err != nil {
 		return types.Instance{}, err
 	}
-	return instanceDTO(*i), nil
+	item := instanceDTO(*i)
+	if c.clientForPort == nil || !workerReady(item) {
+		return item, nil
+	}
+	return c.withWorkerStatus(ctx, item)
 }
 
 func (c *instanceComponentImpl) List(ctx context.Context) ([]types.Instance, error) {

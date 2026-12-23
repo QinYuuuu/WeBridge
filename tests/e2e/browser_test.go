@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	mockcontainer "webridge/_mocks/webridge/apps/server/builder/container"
+	mockcontainer "webridge/apps/server/_mocks/webridge/apps/server/builder/container"
 	"webridge/apps/server/api/handler"
 	"webridge/apps/server/api/router"
 	"webridge/apps/server/builder/container"

@@ -33,3 +33,31 @@ func TestParseInspect(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkerPort(t *testing.T) {
+	const binding = `{"HostIp":"127.0.0.1","HostPort":"62151"}`
+	for _, tc := range []struct {
+		name, bindings string
+		running        bool
+		want           uint16
+	}{
+		{"loopback", binding, true, 62151},
+		{"stopped", binding, false, 0},
+		{"missing", "", true, 0},
+		{"ambiguous", binding + "," + binding, true, 0},
+		{"wildcard", `{"HostIp":"0.0.0.0","HostPort":"62151"}`, true, 0},
+		{"remote", `{"HostIp":"192.168.1.2","HostPort":"62151"}`, true, 0},
+		{"bad port", `{"HostIp":"127.0.0.1","HostPort":"8080/path"}`, true, 0},
+		{"overflow", `{"HostIp":"127.0.0.1","HostPort":"65536"}`, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := fmt.Sprintf(`[{"Id":"abc","Name":"/webridge-a",
+				"Config":{"Labels":{"webridge.instance":"a"}},
+				"State":{"Running":%t,"StartedAt":"now"},
+				"Ports":{"18080/tcp":[%s],"80/tcp":[%s]}}]`, tc.running, tc.bindings, binding)
+			state, err := parseInspect(data, "abc", Spec{InstanceID: "a"})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, state.WorkerPort)
+		})
+	}
+}
