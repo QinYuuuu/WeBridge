@@ -1,12 +1,14 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"mime"
 	"net/http"
 
 	"webridge/apps/server/api/httpbase"
+	"webridge/apps/server/common/config"
 	"webridge/apps/server/common/types"
 	"webridge/apps/server/component"
 )
@@ -16,8 +18,24 @@ type InstanceHandler struct {
 	mode      string
 }
 
-func NewInstanceHandler(instances component.InstanceComponent, mode string) *InstanceHandler {
-	return &InstanceHandler{instances, mode}
+func NewInstanceHandler(cfg *config.Config) (*InstanceHandler, error) {
+	instances, err := component.NewInstanceComponent(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return NewInstanceHandlerWithComponent(instances, cfg.Runtime), nil
+}
+
+func NewInstanceHandlerWithComponent(instances component.InstanceComponent, mode string) *InstanceHandler {
+	return &InstanceHandler{instances: instances, mode: mode}
+}
+
+func (h *InstanceHandler) Run(ctx context.Context) {
+	h.instances.Run(ctx)
+}
+
+func (h *InstanceHandler) Close() error {
+	return h.instances.Close()
 }
 
 func writeRequest(w http.ResponseWriter, r *http.Request, body any) (string, bool) {

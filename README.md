@@ -10,14 +10,16 @@ Use the Go toolchain in [go.mod](go.mod) and the [native WSLC CLI](https://learn
 
 ```powershell
 wslc build -t webridge/xvfb-test:local apps/worker
-go run ./apps/server -runtime wslc
+go run ./apps/server
 ```
 
 For an offline setup, export an existing test image with `docker save -o xvfb-test.tar webridge/xvfb-test:local`. Copy the archive to Windows and run `wslc load --input xvfb-test.tar`. Check the tag with `wslc image ls` before starting the server.
 
-Open the [console](http://127.0.0.1:3780). The service listens on loopback and has **no authentication or access control**. Anyone with access to the port can manage every instance. Keep it local. Set `PORT` to change the port.
+Open the [console](http://127.0.0.1:3780). The service listens on loopback and has **no authentication or access control**. Anyone with access to the port can manage every instance. Keep it local.
 
-Instances start in `STOPPED`. The test environment becomes `RUNNING` after a successful health check. Login remains `UNKNOWN`. Stopping an instance removes the container and retains its volume. Closing the server leaves containers running. Use a single server process per SQLite file. The default WSLC database path is `.webridge/instances-wslc.db` and can be changed with `-db`. On startup the controller checks container labels and mounts and resumes pending lifecycle operations.
+At startup the server reads `config.toml` from the working directory and uses defaults if the file is missing. Set `port` (default `3780`), `runtime` and `db_path` at the top of the file as shown in [config.example.toml](config.example.toml). Restart the server after editing. The `PORT` environment variable and the `-runtime` and `-db` flags are no longer used.
+
+Instances start in `STOPPED`. The test environment becomes `RUNNING` after a successful health check. Login remains `UNKNOWN`. Stopping an instance removes the container and retains its volume. Closing the server leaves containers running. Use a single server process per SQLite file. When `db_path` is empty, WSLC uses `.webridge/instances-wslc.db`. On startup the controller checks container labels and mounts and resumes pending lifecycle operations.
 
 ## API
 
@@ -38,7 +40,7 @@ POST requests require `Content-Type: application/json` and a 16–200 byte `Idem
 ```sh
 go test ./...
 go vet ./...
-# Regenerate test doubles after changing container.Runtime
+# Regenerate test doubles after changing container.Runtime or component.InstanceComponent
 go run github.com/vektra/mockery/v2@v2.53.8
 ```
 

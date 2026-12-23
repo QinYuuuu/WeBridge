@@ -112,7 +112,9 @@ Xvfb 在容器内提供虚拟 X11 显示。首期按以下顺序验证各项能�
 
 Go 服务统一放在 [apps/server](../apps/server/)。依赖方向为 `api/router → api/handler → component → builder`。HTTP 层解析输入和输出，业务层决定实例状态与恢复策略，`builder/store/database` 负责事务，`builder/container` 负责查询、启动和停止容器。共用数据结构放在 `common/types`。
 
-入口把 `config.Config` 传给 [`component.NewInstanceComponent`](../apps/server/component/instance.go)。组件在内部打开数据库、创建两个 Store 并选择容器后端。服务退出时，入口等待后台任务结束，再调用组件的 `Close` 释放数据库连接。Windows 默认通过原生 `wslc.exe` 执行 [`container.Runtime`](../apps/server/builder/container/interface.go) 的三个操作。其他平台默认选择 Docker 占位实现，三个操作均返回 `errors.ErrUnsupported`。测试使用 [Mockery 配置](../.mockery.yaml) 生成的替身。
+入口把 `config.Config` 传给 [`router.New`](../apps/server/api/router/api.go)。路由创建 [`InstanceHandler`](../apps/server/api/handler/instance.go)，由它调用 [`component.NewInstanceComponent`](../apps/server/component/instance.go)。组件在内部打开数据库、创建两个 Store 并选择容器后端。服务退出时，入口等待后台任务结束，再调用路由的 `Close`，由处理器通知组件释放数据库连接。
+
+Windows 默认通过原生 `wslc.exe` 执行 [`container.Runtime`](../apps/server/builder/container/interface.go) 的三个操作。其他平台默认选择 Docker 占位实现，三个操作均返回 `errors.ErrUnsupported`。测试使用 [Mockery 配置](../.mockery.yaml) 生成的替身。
 
 具体环境、启动步骤和失败场景见 [Worker 启动与验收](wechat-launch.zh-CN.md)。以下章节整合了 v0.1 的自动化设计，作为后续功能的验收依据。首期以实例管理和容器登录为交付范围。
 

@@ -10,16 +10,18 @@
 
 ```powershell
 wslc build -t webridge/xvfb-test:local apps/worker
-go run ./apps/server -runtime wslc
+go run ./apps/server
 ```
 
 如果构建时无法拉取基础镜像，可在有该镜像的开发机运行 `docker save -o xvfb-test.tar webridge/xvfb-test:local`，将文件复制到 Windows 后运行 `wslc load --input xvfb-test.tar`。用 `wslc image ls` 确认标签，再启动服务。
 
-打开[实例管理页](http://127.0.0.1:3780)。服务仅监听本机回环地址，**没有登录、权限控制或用户隔离**。能访问端口的程序都可以管理全部实例，请勿对外转发。可用环境变量 `PORT` 修改端口。
+打开[实例管理页](http://127.0.0.1:3780)。服务仅监听本机回环地址，**没有登录、权限控制或用户隔离**。能访问端口的程序都可以管理全部实例，请勿对外转发。
+
+服务启动时读取当前工作目录的 `config.toml`，文件不存在时使用默认值。可参考 [config.example.toml](config.example.toml) 在文件开头设置 `port`（默认 `3780`）、`runtime` 和 `db_path`。修改后重启服务。原有的 `PORT` 环境变量及 `-runtime`、`-db` 参数已停用。
 
 - 新实例默认停止。启动后，显示健康检查通过才进入 `RUNNING`。微信登录状态始终为 `UNKNOWN`。
 - 停止会移除容器并保留卷。再次启动会挂载同一卷。退出控制中心不会停止容器。
-- WSLC 默认数据库为 `.webridge/instances-wslc.db`，可用 `-db` 指定数据库路径。每套数据使用一个控制中心进程。启动时会核对实例记录、容器标签和卷，恢复未完成的启停请求。
+- `db_path` 留空时，WSLC 使用 `.webridge/instances-wslc.db`。每套数据使用一个控制中心进程。启动时会核对实例记录、容器标签和卷，恢复未完成的启停请求。
 
 ## 接口
 
@@ -40,7 +42,7 @@ POST 需要 `Content-Type: application/json` 和 16–200 字节的 `Idempotency
 ```sh
 go test ./...
 go vet ./...
-# 修改 Runtime 接口后重新生成测试替身
+# 修改 container.Runtime 或 component.InstanceComponent 后重新生成测试替身
 go run github.com/vektra/mockery/v2@v2.53.8
 ```
 
