@@ -7,14 +7,21 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { serverFor } from '../../apps/server/src/http.ts'
+import { sessionRoutes } from './session-routes.ts'
 import { Service } from '../../apps/server/src/service.ts'
 import { apps, fixture, id, localUser, sha, type Identity } from '@webridge/core'
 import { validate, routes } from '../../apps/server/src/schema.ts'
 import { ChallengeCache } from '../../apps/server/src/challenge.ts'
-import { readWeChatConfig, type launchWeChat } from '../../apps/server/src/wechat.ts'
+import { readWeChatConfig, type launchWeChat, type readWeChatWindow } from '../../apps/server/src/wechat.ts'
 
 const gen = { session_generation: 1 }
-async function start(t: TestContext, delay = 4, path = ':memory:', launch?: typeof launchWeChat) {
+async function start(
+  t: TestContext,
+  delay = 4,
+  path = ':memory:',
+  launch?: typeof launchWeChat,
+  inspectWindow?: typeof readWeChatWindow,
+) {
   const service = new Service(path, delay)
   const auth = new Map<string, Identity>([
     ['ok', localUser],
@@ -23,7 +30,10 @@ async function start(t: TestContext, delay = 4, path = ':memory:', launch?: type
     ['agent', { ...localUser, actor_type: 'agent', agent_id: 'bot' }],
     ['expired', { ...localUser, expires: 1 }],
   ])
-  const server = createServer(serverFor(service, auth, launch)).listen(0, '127.0.0.1')
+  const server = createServer(serverFor(auth, launch, inspectWindow, sessionRoutes(service))).listen(
+    0,
+    '127.0.0.1',
+  )
   await once(server, 'listening')
   const addr = server.address()
   assert(addr && typeof addr === 'object')
@@ -171,9 +181,9 @@ test('desktop launch requires the console, rejects arguments, and merges concurr
   const url = '/local/wechat/launch'
   assert.equal((await request(url, {}, undefined, '')).status, 401)
   assert.equal((await request(url, {})).status, 403)
-  assert.equal((await request('/mock/connect', {}, undefined, 'agent')).status, 403)
-  const cookie = (await request('/mock/connect', {})).headers.get('set-cookie')!.split(';')[0]
-  const context = await request('/mock/context', undefined, undefined, '', { cookie })
+  assert.equal((await request('/local/connect', {}, undefined, 'agent')).status, 403)
+  const cookie = (await request('/local/connect', {})).headers.get('set-cookie')!.split(';')[0]
+  const context = await request('/local/context', undefined, undefined, '', { cookie })
   const { csrf } = (await context.json()) as { csrf: string }
   const headers = { cookie, 'X-CSRF-Token': csrf }
   assert.equal((await request(url, {}, undefined, '', { cookie })).status, 403)
@@ -192,6 +202,29 @@ test('desktop launch requires the console, rejects arguments, and merges concurr
   assert.deepEqual(await click(key), started)
   assert.equal(calls, 1)
   assert.deepEqual(await click(), { status: 'already_running' })
+})
+test('desktop login checks are console-only and cannot authenticate a mock session', async (t) => {
+  let calls = 0
+  const { request, call, root, s } = await start(t, 4, ':memory:', undefined, async () => {
+    calls++
+    await wait(50)
+    return 'MAIN_WINDOW'
+  })
+  const url = '/local/wechat/login-state'
+  await call(url, undefined, 401, undefined, '')
+  await call(url, undefined, 403)
+  await call(url, undefined, 403, undefined, 'agent')
+  const cookie = (await request('/local/connect', {})).headers.get('set-cookie')!.split(';')[0]
+  const get = (path = url) => request(path, undefined, undefined, '', { cookie })
+  assert.equal((await get(url + '?pid=123')).status, 400)
+  assert.equal(calls, 0)
+  const responses = await Promise.all([get(), get()])
+  assert.equal(calls, 1)
+  for (const res of responses) {
+    assert.equal(res.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(await res.json(), { state: 'MAIN_WINDOW' })
+  }
+  assert.deepEqual(await call(root), s)
 })
 test('OpenAPI routes, ownership, input validation and scoped idempotency', async (t) => {
   const { call, s, key, root } = await start(t)
@@ -394,9 +427,9 @@ test('cookie CSRF and restart never replay a pending operation', async (t) => {
   const path = join(dir, 'test.sqlite')
   try {
     const { request, root, service, s } = await start(t, 500, path)
-    const cookie = (await request('/mock/connect', {})).headers.get('set-cookie')!.split(';')[0]
+    const cookie = (await request('/local/connect', {})).headers.get('set-cookie')!.split(';')[0]
     const { csrf } = (await (
-      await request('/mock/context', undefined, undefined, '', { cookie })
+      await request('/local/context', undefined, undefined, '', { cookie })
     ).json()) as any
     const url = root + '/login/attempts'
     assert.equal((await request(url, gen, undefined, '', { cookie })).status, 403)

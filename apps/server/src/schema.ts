@@ -51,7 +51,6 @@ for (const kind of ['mockEvent', 'mockState']) {
       : undefined,
   })
 }
-export const validKey = ajv.compile(api.components.parameters.IdempotencyKey.schema)
 export function validQuery(kind: string, q: URLSearchParams) {
   const keys = Array.from(q.keys())
   const allowed =
