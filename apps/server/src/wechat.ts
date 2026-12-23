@@ -1,49 +1,13 @@
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { readFileSync, statSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
-import { promisify } from 'node:util'
 import { parse, TomlError } from 'smol-toml'
 import { Problem, requireThat } from '@webridge/core'
+import { inspectDesktop, type WeChatWindowState } from './platform/desktop.ts'
 
+export type { WeChatWindowState }
 export type LaunchStatus = 'started' | 'already_running'
-
-const states = [
-  'NOT_RUNNING',
-  'ACCOUNT_PICKER',
-  'LOGIN_WINDOW',
-  'QR_READY',
-  'WAITING_PHONE_CONFIRMATION',
-  'EXPIRED',
-  'MAIN_WINDOW',
-  'MULTIPLE_WINDOWS',
-  'UNKNOWN',
-] as const
-export type WeChatWindowState = (typeof states)[number]
-
-// Keep paths out of the command. Only a fixed state name may leave the UI Automation helper.
-const inspect = readFileSync(new URL('./wechat-window.ps1', import.meta.url), 'utf8')
-async function inspectDesktop(exe: string, mode: 'launch' | 'status') {
-  const powershell = win32.join(
-    process.env.SystemRoot!,
-    'System32',
-    'WindowsPowerShell',
-    'v1.0',
-    'powershell.exe',
-  )
-  const { stdout } = await promisify(execFile)(
-    powershell,
-    ['-NoProfile', '-NonInteractive', '-Command', inspect],
-    {
-      env: { ...process.env, WEBRIDGE_CLIENT: exe, WEBRIDGE_MODE: mode },
-      windowsHide: true,
-      timeout: 8000,
-    },
-  )
-  const state = states.find((value) => value === stdout.trim())
-  if (!state) throw new Error('Unexpected desktop state')
-  return state
-}
 
 type WeChatConfig =
   | { platform: 'windows'; path: string }
