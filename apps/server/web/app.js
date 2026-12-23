@@ -14,7 +14,7 @@ const labels = {
 const faults = {
   INSTANCE_BUSY: '实例正在执行其他操作，请稍后再试。',
   RUNTIME_UNAVAILABLE: '请检查容器运行环境。',
-  IMAGE_UNAVAILABLE: '请先构建微信镜像 webridge/wechat:local。',
+  IMAGE_UNAVAILABLE: '请先导入本地微信基础镜像，再点击「构建 Worker 镜像」。',
   DISPLAY_UNAVAILABLE: '无法连接虚拟显示。',
   CONTAINER_MISMATCH: '容器标识或挂载配置与记录不符。',
   WORKER_MISSING: '没有找到运行中的容器。',
@@ -24,7 +24,7 @@ const faults = {
 
 async function request(path, body) {
   const response = await fetch(
-    '/v1/instances' + path,
+    '/v1/' + path,
     body
       ? {
           method: 'POST',
@@ -70,7 +70,7 @@ function row(item) {
       for (const action of actions.children) action.disabled = true
       byId('error').hidden = true
       try {
-        await request('/' + item.instance_id + '/' + kind, {})
+        await request('instances/' + item.instance_id + '/' + kind, {})
       } catch (error) {
         showError(error)
       }
@@ -82,6 +82,58 @@ function row(item) {
   return article
 }
 
+const buildDialog = byId('build-dialog')
+const buildStart = byId('build-start')
+const buildPort = byId('build-port')
+const buildLabels = {
+  IDLE: '离线构建需要本地微信镜像和已缓存的 Go 依赖。',
+  RUNNING: '正在构建，关闭窗口后会继续运行。',
+  SUCCEEDED: '构建成功，可以启动实例了。',
+  FAILED: '构建失败，请检查下方日志后重试。',
+}
+let buildTimer
+let buildPending = false
+
+async function updateBuild(start = false) {
+  if (buildPending) return
+  if (start && !buildPort.reportValidity()) return
+  clearTimeout(buildTimer)
+  buildPending = true
+  buildStart.disabled = true
+  buildPort.disabled = true
+  byId('build-error').hidden = true
+  try {
+    const body = start ? { port: buildPort.valueAsNumber } : undefined
+    const { state, log, port } = await request('worker-image/build', body)
+    const running = state === 'RUNNING'
+    buildPort.value = port || ''
+    buildPort.disabled = running
+    byId('build').textContent = running ? '查看构建进度' : '构建 Worker 镜像'
+    byId('build-status').textContent = buildLabels[state]
+    byId('build-status').classList.toggle('fault', state === 'FAILED')
+    const output = byId('build-log')
+    const follow = output.scrollHeight - output.scrollTop - output.clientHeight < 24
+    output.hidden = !log
+    if (output.textContent !== log) output.textContent = log
+    if (follow || start) output.scrollTop = output.scrollHeight
+    buildStart.textContent = running ? '构建中…' : state === 'IDLE' ? '开始构建' : '重新构建'
+    buildStart.disabled = running
+    if (running) buildTimer = setTimeout(updateBuild, 1500)
+  } catch {
+    byId('build-status').textContent = ''
+    showError(new Error('暂时无法确认构建状态，正在重试。'), 'build-error')
+    if (buildDialog.open) buildTimer = setTimeout(updateBuild, 3000)
+  } finally {
+    buildPending = false
+  }
+}
+byId('build').onclick = () => {
+  buildDialog.showModal()
+  updateBuild()
+}
+byId('build-close').onclick = () => buildDialog.close()
+buildStart.onclick = () => updateBuild(true)
+
 let revision = 0
 let previous
 let timer
@@ -90,9 +142,13 @@ async function refresh(force = false) {
   const current = ++revision
   let delay = 3000
   try {
-    const data = await request('')
+    const data = await request('instances')
     if (current !== revision) return
     const { items, runtime } = data
+    if (runtime === 'wslc' && byId('build').hidden) {
+      byId('build').hidden = false
+      updateBuild()
+    }
     byId('runtime').textContent = { mock: '模拟环境', docker: 'Docker', wslc: 'WSLC · Linux 微信' }[runtime] ?? runtime
     byId('description').textContent =
       runtime === 'mock' ? '当前仅模拟实例启停，不会启动微信。' : '启动后，在「详情与登录」中扫码。停止实例会清除容器内的微信数据。'
@@ -133,7 +189,7 @@ form.onsubmit = async (event) => {
   const button = form.querySelector('.primary')
   button.disabled = true
   try {
-    await request('', { name })
+    await request('instances', { name })
     dialog.close()
     await refresh()
   } catch (error) {

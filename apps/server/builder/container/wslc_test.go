@@ -52,12 +52,20 @@ func TestWorkerPort(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := fmt.Sprintf(`[{"Id":"abc","Name":"/webridge-a",
-				"Config":{"Labels":{"webridge.instance":"a"}},
+				"Config":{"Labels":{"webridge.instance":"a","webridge.worker.port":"23100"}},
 				"State":{"Running":%t,"StartedAt":"now"},
-				"Ports":{"18080/tcp":[%s],"80/tcp":[%s]}}]`, tc.running, tc.bindings, binding)
+				"Ports":{"23100/tcp":[%s],"80/tcp":[%s]}}]`, tc.running, tc.bindings, binding)
 			state, err := parseInspect(data, "abc", Spec{InstanceID: "a"})
 			require.NoError(t, err)
 			require.Equal(t, tc.want, state.WorkerPort)
 		})
+	}
+}
+
+func TestInvalidImagePort(t *testing.T) {
+	for _, port := range []string{"", "0", "-1", "65536", "8080/tcp"} {
+		var info containerInfo
+		info.Config.Labels = map[string]string{"webridge.worker.port": port}
+		require.Empty(t, info.imagePort())
 	}
 }

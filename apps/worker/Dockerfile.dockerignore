@@ -1,5 +1,0 @@
-**
-!go.mod
-!go.sum
-!apps/worker/*.go
-apps/worker/*_test.go

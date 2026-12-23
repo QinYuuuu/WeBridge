@@ -46,11 +46,21 @@ type containerInfo struct {
 	}
 }
 
+func (ctr containerInfo) imagePort() string {
+	port := ctr.Config.Labels["webridge.worker.port"]
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || n == 0 {
+		return ""
+	}
+	return strconv.FormatUint(n, 10)
+}
+
 // WSLC reports published ports at the top level. Invalid bindings must
 // disable Worker access without preventing lifecycle operations such as Stop.
 func (ctr containerInfo) workerPort() uint16 {
-	bindings := ctr.Ports["18080/tcp"]
-	if !ctr.State.Running || len(bindings) != 1 || bindings[0].HostIP != "127.0.0.1" {
+	internal := ctr.imagePort()
+	bindings := ctr.Ports[internal+"/tcp"]
+	if internal == "" || !ctr.State.Running || len(bindings) != 1 || bindings[0].HostIP != "127.0.0.1" {
 		return 0
 	}
 	port, err := strconv.ParseUint(bindings[0].HostPort, 10, 16)
@@ -83,7 +93,10 @@ func parseInspect(data, id string, spec Spec) (State, error) {
 }
 
 func (w *wslc) Start(ctx context.Context, spec Spec) error {
-	if _, err := runWSLC(ctx, "image", "inspect", workerImage); err != nil {
+	data, err := runWSLC(ctx, "image", "inspect", workerImage)
+	var images []containerInfo
+	if err != nil || json.Unmarshal([]byte(data), &images) != nil || len(images) != 1 ||
+		images[0].ID == "" || images[0].imagePort() == "" {
 		return ErrImageUnavailable
 	}
 	args := []string{"run", "--detach", "--pull", "never",
@@ -92,9 +105,10 @@ func (w *wslc) Start(ctx context.Context, spec Spec) error {
 		"--memory", "1g", "--shm-size", "256m", "--cpus", "1",
 	}
 	if w.apiKey != "" {
-		args = append(args, "--env", "WEBRIDGE_API_KEY", "--publish", "127.0.0.1::18080")
+		args = append(args, "--env", "WEBRIDGE_API_KEY", "--publish", "127.0.0.1::"+images[0].imagePort())
 	}
-	cmd := exec.CommandContext(ctx, "wslc.exe", append(args, workerImage)...)
+	// Pin the inspected image in case another build replaces the local tag.
+	cmd := exec.CommandContext(ctx, "wslc.exe", append(args, images[0].ID)...)
 	// Only the launch subprocess needs the key. Keep it out of command arguments.
 	cmd.Env = append(cmd.Environ(), "WEBRIDGE_API_KEY="+w.apiKey)
 	return cmd.Run()

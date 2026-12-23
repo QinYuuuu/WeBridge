@@ -1,15 +1,26 @@
 # 微信 Worker 启动与验收
 
-[Go 控制中心](../README.zh-CN.md)已支持 WSLC 启停和 Worker 健康检查。[Dockerfile](../apps/worker/Dockerfile) 在构建时编译 Go Worker 并安装 Linux 微信。容器通过 `xvfb-run` 和 `dbus-run-session` 启动 Worker，由 Worker 启动微信。微信主进程退出后 Worker 也会退出。
+[Go 控制中心](../README.zh-CN.md)使用本机 Go 工具链编译 Worker，并通过 WSLC [打包本地镜像](../apps/worker/Dockerfile)。容器通过 `xvfb-run` 和 `dbus-run-session` 启动 Worker，由 Worker 启动微信。微信主进程退出后 Worker 也会退出。
+
+## 准备本地运行环境
+
+用 `wslc image ls` 确认本机已有 `localhost/webridge/wechat:runtime`。该镜像只包含微信和运行依赖，可以重复使用。新机器可[离线导入](../README.zh-CN.md#启动)。
+
+如果需要自行制作运行环境，先将本地 Debian Bookworm slim amd64 镜像标记为 `localhost/webridge/debian:bookworm-slim`，再在仓库根目录执行以下命令。这个独立的准备步骤需要连接 Debian 软件源和微信官网。[基础镜像构建文件](../apps/worker/Dockerfile.base)会校验微信安装包的 SHA-256。
+
+```powershell
+wslc build -f apps/worker/Dockerfile.base -t localhost/webridge/wechat:runtime .
+```
 
 ## Worker HTTP
 
 在仓库根目录的 `config.toml` 顶层填入私有随机字符串作为 `WEBRIDGE_API_KEY`，参考 [config.example.toml](../config.example.toml)。控制中心只从该文件读取密钥，启动新容器时通过 WSLC 将它注入容器内的同名环境变量。已有镜像时可跳过构建。
 
 ```powershell
-wslc build -f apps/worker/Dockerfile -t webridge/wechat:local .
 go run ./apps/server
 ```
+
+打开控制台的 **构建 Worker 镜像**，填写容器端口后点击 **开始构建**。Server 用本机 Go 缓存离线编译，向 WSLC 传入 `WORKER_PORT`，生成 `webridge/wechat:local`。Worker 和健康检查读取镜像中的 `WEBRIDGE_WORKER_PORT`，Server 按镜像标签 `webridge.worker.port` 发布端口，并从容器获取实际映射。没有端口标签的镜像需要重新构建。构建最长运行一小时，关闭页面不影响构建，退出控制中心会中止构建。
 
 从控制台启动实例。日常使用直接打开浏览器预览即可。若需单独测试 Worker，用 `wslc container ls` 查看端口映射，将示例端口换成本机端口，在 PowerShell 7 的提示中输入配置文件中的密钥。
 
@@ -49,7 +60,7 @@ $frame.RawContentLength
 
 查询失败时保留实例的生命周期状态，另用 `worker_error` 报告 `WORKER_UNAVAILABLE`（核对容器和端口）、`WORKER_UNAUTHORIZED`（核对密钥）、`WORKER_TIMEOUT` 或 `WORKER_INVALID_RESPONSE`。实例停止、正在启停或控制中心未设置密钥时不查询。控制中心不会把密钥或 Worker 端口返回给浏览器。
 
-Windows 下，准备好本地镜像后，运行 `go test -tags wslc -run '^TestWSLCWorker$' -count=1 -v ./tests/integration`。测试会重新打开临时 SQLite 文件，验证待执行操作的恢复、微信状态、PNG、停止和重建。测试不会记录画面。
+Windows 下，准备好本地镜像后，运行 `go test -tags wslc -run '^TestWSLCWorker$' -count=1 -v ./apps/server/tests/integration`。测试会重新打开临时 SQLite 文件，验证待执行操作的恢复、微信状态、PNG、停止和重建。测试不会记录画面。
 
 ### 人工接管
 
@@ -61,7 +72,7 @@ Worker 按需启动 `X0tigervnc` 共享已有 Xvfb。只监听私有目录内的
 
 按[扫码步骤](../README.zh-CN.md#从浏览器扫码)打开预览。浏览器只连接控制中心，控制中心对小窗口的 PNG 在内存中识别微信登录码，丢弃解码文本。提示只表示检测到登录码。微信未报告扫码进度、二维码有效期或账号信息，需在手机及预览中确认。采集过程中窗口发生变化时，页面移除旧帧并重试。
 
-`go test -tags "browser,wslc" -run '^TestWSLCPreview$' -count=1 -v ./tests/e2e` 使用临时数据库和本机镜像测试桌面、移动端宽度下的详情、扫码画面、接管、返回只读和关闭预览，并在桌面宽度验证全屏和双页面互斥。真实容器测试禁用页面截图。该测试不执行手机确认，登录后的窗口切换和账号核对仍需人工验收。
+`go test -tags "browser,wslc" -run '^TestWSLCPreview$' -count=1 -v ./apps/server/tests/e2e` 使用临时数据库和本机镜像测试桌面、移动端宽度下的详情、扫码画面、接管、返回只读和关闭预览，并在桌面宽度验证全屏和双页面互斥。真实容器测试禁用页面截图。该测试不执行手机确认，登录后的窗口切换和账号核对仍需人工验收。
 
 ## Linux 容器的启动顺序
 

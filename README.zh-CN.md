@@ -2,29 +2,23 @@
 
 [English](README.md) | **简体中文**
 
-用浏览器管理实例，用手机微信扫码登录，按需接管实例的虚拟桌面。[镜像](apps/worker/Dockerfile)在构建时安装 Linux 微信，启动时以普通用户在私有 Xvfb 显示中运行微信。原 Windows Node 服务和 `/local/*` 路由已移除。
+用浏览器管理实例，用手机微信扫码登录，按需接管实例的虚拟桌面。[Worker 镜像](apps/worker/Dockerfile)复用本机的 Linux 微信运行环境。每个容器以普通用户在私有 Xvfb 显示中运行微信。
 
 ## 启动
 
-使用 [go.mod](go.mod) 指定的 Go 工具链和 [WSL 自带的 `wslc.exe`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container)。其他平台默认选择的 Docker 后端目前仅为占位实现。首次配置时，参考 [config.example.toml](config.example.toml) 在仓库根目录的 `config.toml` 顶层设置 `WEBRIDGE_API_KEY`，填入私有随机字符串，放在所有 `[表名]` 之前。然后在仓库根目录运行以下命令。
+使用 [go.work](go.work) 指定的 Go 工具链和 [WSL 自带的 `wslc.exe`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container)。其他平台默认选择的 Docker 后端目前仅为占位实现。首次配置时，参考 [config.example.toml](config.example.toml) 在仓库根目录的 `config.toml` 顶层设置 `WEBRIDGE_API_KEY`，填入私有随机字符串，放在所有 `[表名]` 之前。然后在仓库根目录运行以下命令。
 
 ```powershell
-wslc build -f apps/worker/Dockerfile -t webridge/wechat:local .
 go run ./apps/server
 ```
 
-也可以在 Linux x86_64 上独立运行，无需挂载卷。
+打开[实例管理页](http://127.0.0.1:3780)，点击 **构建 Worker 镜像**，填写容器端口（例如 `23100`），点击 **开始构建**。可以关闭弹窗，稍后点击 **查看构建进度** 查看日志。已有带端口标签的 `webridge/wechat:local` 镜像时可直接启动实例。
 
-```sh
-docker build -f apps/worker/Dockerfile -t webridge/wechat:local .
-docker run --rm --shm-size=256m webridge/wechat:local
-```
+网页构建全程使用本地资源。Server 用 Go 交叉编译 Linux amd64 Worker，再由 WSLC 将二进制文件加入 `localhost/webridge/wechat:runtime`，生成 `webridge/wechat:local`。缺少基础镜像或 Go 模块缓存时会报错，不会从 Docker Hub 拉取镜像。
 
-构建会下载[微信官网](https://linux.weixin.qq.com/)的 x86_64 安装包并校验 SHA-256。官网更新后，核实新版安装包并用 `--build-arg WECHAT_SHA256=<新摘要>` 更新校验值。
+首次准备环境时，可从已有机器运行 `wslc save -o runtime.tar localhost/webridge/wechat:runtime`，将文件复制到本机后运行 `wslc load -i runtime.tar`。也可以[单独制作基础镜像](docs/wechat-launch.zh-CN.md#准备本地运行环境)。如需预先缓存 Go 依赖，运行 `go -C apps/worker mod download`。
 
-如果 WSLC 无法拉取基础镜像，可在有该镜像的开发机运行 `docker save -o wechat.tar webridge/wechat:local`，将文件复制到 Windows 后运行 `wslc load --input wechat.tar`。用 `wslc image ls` 确认标签，再启动服务。
-
-打开[实例管理页](http://127.0.0.1:3780)。控制中心仅监听本机回环地址，**没有登录、权限控制或用户隔离**。Worker 的 API Key 只保护容器内接口。能访问控制中心端口的程序都可以管理全部实例，请勿对外转发。
+控制中心仅监听本机回环地址，**没有登录、权限控制或用户隔离**。Worker 的 API Key 只保护容器内接口。能访问控制中心端口的程序都可以管理全部实例和重新构建本地镜像，请勿对外转发。
 
 服务启动时读取当前工作目录的 `config.toml`，文件不存在时使用默认值。可参考 [config.example.toml](config.example.toml) 在文件开头设置 `port`（默认 `3780`）、`runtime` 和 `db_path`。修改后重启服务。原有的 `PORT` 环境变量及 `-runtime`、`-db` 参数已停用。
 
@@ -44,7 +38,7 @@ docker run --rm --shm-size=256m webridge/wechat:local
 
 ## Worker HTTP
 
-控制中心只读取 `config.toml` 的 `WEBRIDGE_API_KEY`，忽略宿主机同名环境变量。WSLC 将密钥传给新容器，并把容器端口 `18080` 映射到 `127.0.0.1` 的随机端口。留空时不发布端口，只有容器内的健康检查可用。旧容器保留原密钥，重启控制中心后要继续预览它们，请保留原值。不要提交本机配置文件。
+控制中心只读取 `config.toml` 的 `WEBRIDGE_API_KEY`，忽略宿主机同名环境变量。WSLC 将密钥传给新容器，并把构建时指定的容器端口映射到 `127.0.0.1` 的随机端口。留空时不发布端口，只有容器内的健康检查可用。旧容器保留原密钥，重启控制中心后要继续预览它们，请保留原值。不要提交本机配置文件。
 
 [Server 客户端](apps/server/builder/worker/client.go)通过 WSLC 自动查找当前容器的回环端口。查询运行中实例的详情时，控制中心使用 `Authorization: Bearer <API_KEY>` 获取实时微信状态。成功时响应包含 `wechat`，失败时包含 `worker_error`，不改变实例启停结果。未配置密钥时跳过查询并禁用预览。实例列表不逐个请求 Worker。详见[调用示例和返回码](docs/wechat-launch.zh-CN.md#worker-http)。
 
@@ -52,6 +46,8 @@ docker run --rm --shm-size=256m webridge/wechat:local
 
 | 请求 | 行为 |
 | --- | --- |
+| `POST /v1/worker-image/build` | 仅支持 WSLC。提交 `{"port":23100}`，端口范围 1–65535，返回 202。已有构建进行时返回该任务的状态和实际端口 |
+| `GET /v1/worker-image/build` | 返回最近一次构建状态和最后 16 KiB 日志。启动下一次构建或重启服务时清空 |
 | `POST /v1/instances` | 提交 `{"name":"测试实例"}` 或 `{}`，返回 201 和实例信息。名称最长 64 个字符 |
 | `GET /v1/instances` | 返回 `runtime` 和 `items` |
 | `GET /v1/instances/{id}` | 返回期望状态、实际状态、运行代次、最近错误和可用的微信状态 |
@@ -68,15 +64,17 @@ POST 需要 `Content-Type: application/json` 和 16–200 字节的 `Idempotency
 
 ## 开发
 
+根目录的 [Go 工作区](go.work) 包含 [Server](apps/server/go.mod) 和 [Worker](apps/worker/go.mod) 两个独立模块。可在仓库根目录运行下方命令，也可进入任一模块运行 `go test ./...`。修改 Worker 后，重新构建镜像，再启动新实例。运行中的容器继续使用原镜像。
+
 [路由](apps/server/api/router/) → [HTTP 处理](apps/server/api/handler/) → [业务组件](apps/server/component/) → [数据库](apps/server/builder/store/database/) 和 [容器接口](apps/server/builder/container/)。[Web](apps/server/web/) 和 noVNC 资源编译进 Go 程序。升级 noVNC 后，在仓库根目录运行 `npm ci` 和 `npm run build:novnc` 重新生成 `apps/server/web/vendor/` 中的脚本和许可文件。新增后端需实现 `container.Runtime` 的 `Inspect`、`Start`、`Stop`。
 
 ```sh
-go test ./...
-go vet ./...
+go test ./apps/server/... ./apps/worker/...
+go vet ./apps/server/... ./apps/worker/...
 # 修改 .mockery.yaml 中列出的接口后，在仓库根目录重新生成测试替身
 go run github.com/vektra/mockery/v2@v2.53.8
 ```
 
-测试替身生成在 [apps/server/_mocks](apps/server/_mocks/)。Handler 单测使用 Component 替身，Component 单测只使用 Builder 层的容器、Store 和 Worker Client 替身。涉及真实 SQLite 和 WSLC 的跨层验证放在 [tests/integration](tests/integration/)，WSLC 需要[显式开启](docs/wechat-launch.zh-CN.md#从控制中心查询)。
+测试替身生成在 [apps/server/_mocks](apps/server/_mocks/)。Handler 单测使用 Component 替身，Component 单测只使用 Builder 层的容器、Store 和 Worker Client 替身。涉及真实 SQLite 和 WSLC 的跨层验证放在 [apps/server/tests/integration](apps/server/tests/integration/)，WSLC 需要[显式开启](docs/wechat-launch.zh-CN.md#从控制中心查询)。
 
 Node.js 22.13+ 仅用于开发工具。运行 `npm ci` 后，`npm run check` 检查类型和 Go 代码，`npm test` 运行 Go 测试和历史会话回归，`npm run test:web` 使用 Edge 或 `CHROME_PATH` 指定的浏览器验证控制台，`npm run validate` 校验[早期会话契约](packages/contracts/openapi.yaml)。这些会话路由只存在于测试中。后续计划见[架构设计](docs/architecture.md)。

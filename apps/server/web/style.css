@@ -187,6 +187,28 @@ input {
 form .actions {
   margin-top: 28px;
 }
+#build-dialog {
+  width: min(680px, 100% - 32px);
+}
+#build-dialog label {
+  display: block;
+  margin-top: 16px;
+}
+#build-status {
+  margin: 18px 0;
+  font-weight: 600;
+}
+#build-log {
+  max-height: 38dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  font: 13px/1.55 Consolas, monospace;
+  color: #e0f4ef;
+  background: #172f2d;
+  border-radius: 8px;
+}
 @media (max-width: 640px) {
   .wrap {
     width: calc(100% - 32px);
@@ -197,6 +219,11 @@ form .actions {
   .heading {
     margin: 32px 0 22px;
     align-items: flex-start;
+    flex-direction: column;
+  }
+  .heading .actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
   }
   h1 {
     font-size: 24px;

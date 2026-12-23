@@ -26,6 +26,53 @@ try {
   await page.goto(url)
   await page.getByText('还没有实例').waitFor()
   await check('empty')
+  if (!real) {
+    assert(await page.locator('#build').isHidden())
+    // Exercise the WSLC controls without replacing a developer's local image.
+    let state = 'IDLE'
+    let starts = 0
+    let port = 0
+    await page.route('**/v1/instances', (route) =>
+      route.fulfill({ json: { runtime: 'wslc', items: [] } }),
+    )
+    await page.route('**/v1/worker-image/build', (route) => {
+      const post = route.request().method() === 'POST'
+      if (post) {
+        assert.deepEqual(route.request().postDataJSON(), { port: 23100 })
+        port = 23100
+        assert(route.request().headers()['idempotency-key'])
+        starts++
+        state = 'RUNNING'
+      }
+      return route.fulfill({ status: post ? 202 : 200, json: { state, port, log: 'WSLC <step> ' + state } })
+    })
+    await page.reload()
+    await click('构建 Worker 镜像')
+    await click('开始构建')
+    assert.equal(starts, 0)
+    await page.getByLabel('Worker 容器端口').fill('23100')
+    await click('开始构建')
+    await page.getByText('WSLC <step> RUNNING').waitFor()
+    assert(await page.locator('#build-start').isDisabled())
+    await click('关闭')
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.reload()
+    await click('查看构建进度')
+    assert.equal(await page.getByLabel('Worker 容器端口').inputValue(), '23100')
+    await check('build')
+    state = 'FAILED'
+    await page.getByText(/构建失败/).waitFor()
+    await click('重新构建')
+    await page.getByText('WSLC <step> RUNNING').waitFor()
+    state = 'SUCCEEDED'
+    await page.getByText(/构建成功/).waitFor()
+    assert.equal(starts, 2)
+    await click('关闭')
+    await page.unroute('**/v1/worker-image/build')
+    await page.unroute('**/v1/instances')
+    await page.reload()
+    await page.getByText('还没有实例').waitFor()
+  }
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 800 })
     const name = '测试实例 ' + width

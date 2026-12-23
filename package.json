@@ -10,9 +10,9 @@
     "start": "go run ./apps/server",
     "dev": "go run ./apps/server",
     "build:novnc": "node apps/server/web/build-novnc.mjs",
-    "check": "go vet ./... && tsc --noEmit",
-    "test": "go test ./... && tsx --test tests/integration/*.test.ts",
-    "test:web": "go test -tags browser -count=1 -v ./tests/e2e",
+    "check": "go vet ./apps/server/... ./apps/worker/... && tsc --noEmit",
+    "test": "go test ./apps/server/... ./apps/worker/... && tsx --test tests/integration/*.test.ts",
+    "test:web": "go test -tags browser -count=1 -v ./apps/server/tests/e2e",
     "validate": "tsx scripts/validate.ts"
   },
   "devDependencies": {
