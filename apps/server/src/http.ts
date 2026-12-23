@@ -2,7 +2,14 @@ import { randomBytes } from 'node:crypto'
 import { type RequestListener, type IncomingMessage, type ServerResponse } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { exists, human, Problem, requireThat, type Identity } from '@webridge/core'
-import { launchWeChat, readWeChatWindow, type LaunchStatus, type WeChatWindowState } from './wechat.ts'
+import {
+  launchWeChat,
+  loginSavedAccount,
+  readWeChatWindow,
+  wechatPreview,
+  type WeChatWindowState,
+} from './wechat.ts'
+import type { PreviewTarget } from './platform/desktop.ts'
 
 export type RouteHandler = (
   req: IncomingMessage,
@@ -54,15 +61,33 @@ export async function readWrite(req: IncomingMessage, csrf?: string) {
   )
   return { key, body: await readBody(req) }
 }
+// Share concurrent clicks across tabs and replay retries within the browser session.
+function desktopAction<T>(action: () => Promise<T>) {
+  const results = new Map<string, Promise<T>>()
+  let pending: Promise<T> | undefined
+  return (scope: string) => {
+    const prior = results.get(scope)
+    if (prior) return prior
+    pending ??= action().finally(() => {
+      pending = undefined
+    })
+    results.set(scope, pending)
+    if (results.size > 128) results.delete(results.keys().next().value!)
+    return pending
+  }
+}
+
 export function serverFor(
   tokens: Map<string, Identity>,
   launch = launchWeChat,
   inspectWindow = readWeChatWindow,
   additionalRoutes?: RouteHandler,
+  login = loginSavedAccount,
+  preview = wechatPreview,
 ): RequestListener {
-  const cookies = new Map<string, { p: Identity; csrf: string }>()
-  const launches = new Map<string, Promise<LaunchStatus>>()
-  let pending: Promise<LaunchStatus> | undefined
+  const cookies = new Map<string, { p: Identity; csrf: string; targets: Map<string, PreviewTarget> }>()
+  const startClient = desktopAction(launch)
+  const signIn = desktopAction(login)
   let inspection: Promise<WeChatWindowState> | undefined
   return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
@@ -95,7 +120,7 @@ export function serverFor(
         human(p)
         requireThat(auth)
         const key = randomBytes(32).toString('hex')
-        cookies.set(key, { p, csrf: randomBytes(24).toString('hex') })
+        cookies.set(key, { p, csrf: randomBytes(24).toString('hex'), targets: new Map() })
         res.setHeader('Set-Cookie', 'bridge_session=' + key + '; Path=/; HttpOnly; SameSite=Strict; Secure')
         return send(res, 200, { connected: true })
       }
@@ -111,7 +136,43 @@ export function serverFor(
         })
         return send(res, 200, { state: await inspection })
       }
-      if (pathname === '/local/wechat/launch' && req.method === 'POST') {
+      if (pathname === '/local/wechat/processes' && req.method === 'GET') {
+        human(p)
+        requireThat(cookie && !auth)
+        const targets = await preview.list()
+        const processes = targets.map((target) => {
+          let ref = [...cookie.targets].find(
+            ([, item]) => item.pid === target.pid && item.created === target.created,
+          )?.[0]
+          if (!ref) ref = randomBytes(16).toString('hex')
+          else cookie.targets.delete(ref)
+          cookie.targets.set(ref, target)
+          return { ref, pid: target.pid }
+        })
+        while (cookie.targets.size > Math.max(32, processes.length))
+          cookie.targets.delete(cookie.targets.keys().next().value!)
+        return send(res, 200, { processes })
+      }
+      if (pathname === '/local/wechat/preview/frame' && req.method === 'POST') {
+        human(p)
+        requireThat(cookie && !auth)
+        const { body } = await readWrite(req, cookie.csrf)
+        requireThat(
+          typeof body?.ref === 'string' && Object.keys(body).length === 1,
+          400,
+          'BAD_INPUT',
+          '请选择微信进程。',
+        )
+        const target = cookie.targets.get(body.ref)
+        requireThat(target, 404, 'PREVIEW_NOT_FOUND', '请重新选择微信进程。')
+        const frame = await preview.frame(target)
+        if (frame === 'EXITED') cookie.targets.delete(body.ref)
+        return send(res, 200, Buffer.isBuffer(frame) ? frame : { state: frame })
+      }
+      if (
+        req.method === 'POST' &&
+        (pathname === '/local/wechat/launch' || pathname === '/local/wechat/login')
+      ) {
         human(p)
         requireThat(cookie && !auth)
         const { key, body } = await readWrite(req, cookie.csrf)
@@ -119,20 +180,11 @@ export function serverFor(
           body && typeof body === 'object' && !Array.isArray(body) && !Object.keys(body).length,
           400,
           'BAD_INPUT',
-          '启动微信只接受空对象。',
+          '此操作只接受空对象。',
         )
-        // Share concurrent clicks across tabs and replay retries within the browser session.
         const scope = cookie.csrf + ':' + key
-        let result = launches.get(scope)
-        if (!result) {
-          pending ??= launch().finally(() => {
-            pending = undefined
-          })
-          result = pending
-          launches.set(scope, result)
-          if (launches.size > 128) launches.delete(launches.keys().next().value!)
-        }
-        return send(res, 200, { status: await result })
+        const action = pathname === '/local/wechat/login' ? signIn : startClient
+        return send(res, 200, { status: await action(scope) })
       }
       await exists(additionalRoutes)(req, res, url, p, cookie?.csrf)
     } catch (e) {

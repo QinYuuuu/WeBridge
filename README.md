@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Preview the WeChat login window in a browser on the same Windows desktop. Scan the real QR code on the page with WeChat on your phone. WeChat handles authentication. WeBridge does not upload, store or decode the QR code.
+Sign in with a saved WeChat account on the same Windows desktop or preview the login window and scan the QR code with your phone. WeChat handles authentication. WeBridge does not upload, store or decode the QR code.
 
 ## Run locally
 
@@ -29,15 +29,19 @@ Get-Content -LiteralPath .webridge/key-3780 -Raw | Set-Clipboard
 
 Keep the service on 127.0.0.1, avoid port forwarding and keep the key out of URLs and uploads. Each start creates a new key valid for eight hours. Set `$env:PORT` before starting to change the port and key filename. For development, `npm run dev` watches TypeScript files and restarts the service.
 
-## Scan in the browser
+## Sign in from the browser
 
-1. Paste the key, click “连接本机” (Connect), then “扫码登录” (Sign in by QR code). Check the taskbar or system tray if the WeChat window stays hidden.
-2. If a saved account appears, click “切换账号” (Switch account) in WeChat. Leave the QR page visible and return to your browser.
-3. Click “选择微信窗口” (Select WeChat window). In the browser picker, share only the WeChat login window. The whole selected window appears on the page. The browser requires a fresh selection each time. The page rejects monitors and tabs.
-4. Check that the preview shows your own WeChat login window. Scan the code **in the browser preview** and verify the device on your phone before confirming. Refresh expired codes in WeChat and select the window again.
-5. “停止预览” stops sharing. “停止检测” also stops polling. Use WeChat to cancel sign-in, verify the account or sign out.
+1. Paste the key, click “连接本机” (Connect), then “打开微信” (Open WeChat). Check the taskbar or system tray if the WeChat window stays hidden.
+2. **For a saved account**, verify the account in WeChat, click “直接登录” (Sign in directly) on the page and confirm on your phone if prompted. No window sharing is needed. If the account screen stays open for several seconds, click “重试直接登录” (Retry) or click “进入微信” in WeChat. To use another account, click “切换账号” in WeChat and proceed to the QR step.
+3. **For QR sign-in**, scan the code in the client or in the preview described below. Verify the device on your phone before confirming. Refresh expired codes in WeChat.
 
-Polling runs for up to three minutes. The preview stops when the page detects a change away from the QR screen, loses the connection or closes. Node.js launches WeChat directly and uses Koffi to call Win32 and Windows UI Automation without a PowerShell script. Detection varies by client version. A main window cannot verify account identity.
+“停止检测” stops login polling. Polling lasts up to three minutes and runs independently of preview. A main window cannot verify account identity.
+
+## Continuous preview
+
+After connecting, click “选择微信进程” (Select WeChat process), then “预览微信 · PID …” for the intended process. The preview continues through sign-in and may show chats afterwards. Switching tabs or stopping login polling keeps the preview active. Click “停止预览” (Stop preview), reload or close the page to end it.
+
+The local service supplies PNG frames on demand without saving them. The preview follows replacement windows in the same process. It waits while the window is hidden, minimized or ambiguous. Select again after a process restart. If the client cannot render frames, use “仅共享一个窗口” to share a single window through the browser. That mode stays in the browser and ends when the selected window closes.
 
 ## Local endpoints
 
@@ -46,9 +50,12 @@ Polling runs for up to three minutes. The preview stops when the page detects a 
 | `POST /local/connect` | Exchange the local bearer key for an HttpOnly, Secure, SameSite=Strict cookie |
 | `GET /local/context` | Use the cookie to obtain the CSRF token |
 | `POST /local/wechat/launch` | Send `{}` with the cookie, CSRF token and idempotency key. Returns `started` or `already_running` |
+| `POST /local/wechat/login` | Send `{}` with the cookie, CSRF token and idempotency key. Invokes the unique login button on the saved account screen. `login_requested` indicates the button was invoked. Check WeChat for the login result. |
 | `GET /local/wechat/login-state` | Read the configured client's window state using the local user cookie |
+| `GET /local/wechat/processes` | List eligible WeChat PIDs and browser-session references |
+| `POST /local/wechat/preview/frame` | Send `{ "ref": "…" }` with the cookie, CSRF token and idempotency key for one PNG frame or a waiting, exited or unavailable status |
 
-The server reads the executable path from configuration. The page cannot specify an executable, process or command-line arguments. The preview runs entirely in the browser. There is no QR image endpoint.
+The server checks the configured executable path. It accepts references to eligible local WeChat processes and rejects arbitrary PIDs, window handles, executable paths and command-line arguments.
 
 ## Development and verification
 

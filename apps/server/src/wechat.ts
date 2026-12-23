@@ -4,7 +4,13 @@ import { readFileSync, statSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
 import { parse, TomlError } from 'smol-toml'
 import { Problem, requireThat } from '@webridge/core'
-import { inspectDesktop, type WeChatWindowState } from './platform/desktop.ts'
+import {
+  inspectDesktop,
+  previewFrame,
+  previewTargets,
+  type PreviewTarget,
+  type WeChatWindowState,
+} from './platform/desktop.ts'
 
 export type { WeChatWindowState }
 export type LaunchStatus = 'started' | 'already_running'
@@ -65,6 +71,11 @@ function windowsClient() {
   return config.path
 }
 
+export const wechatPreview = {
+  list: () => previewTargets(windowsClient()),
+  frame: (target: PreviewTarget) => previewFrame(windowsClient(), target),
+}
+
 export async function readWeChatWindow(): Promise<WeChatWindowState> {
   const exe = windowsClient()
   try {
@@ -72,6 +83,23 @@ export async function readWeChatWindow(): Promise<WeChatWindowState> {
   } catch {
     throw new Problem(503, 'WECHAT_STATUS_FAILED', '无法检测微信窗口，请在本机查看客户端。')
   }
+}
+
+export async function loginSavedAccount(): Promise<'login_requested'> {
+  const exe = windowsClient()
+  let result
+  try {
+    result = await inspectDesktop(exe, 'login')
+  } catch {
+    throw new Problem(503, 'WECHAT_LOGIN_FAILED', '无法确认登录请求是否已发送，请查看微信客户端。')
+  }
+  requireThat(
+    result === 'LOGIN_REQUESTED',
+    409,
+    'WECHAT_LOGIN_UNAVAILABLE',
+    '无法确认唯一可用的登录按钮，请在微信客户端核对账号并手动登录。',
+  )
+  return 'login_requested'
 }
 
 export async function launchWeChat(): Promise<LaunchStatus> {

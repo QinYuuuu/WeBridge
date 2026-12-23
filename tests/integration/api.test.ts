@@ -12,7 +12,13 @@ import { Service } from '../../apps/server/src/service.ts'
 import { apps, fixture, id, localUser, sha, type Identity } from '@webridge/core'
 import { validate, routes } from '../../apps/server/src/schema.ts'
 import { ChallengeCache } from '../../apps/server/src/challenge.ts'
-import { readWeChatConfig, type launchWeChat, type readWeChatWindow } from '../../apps/server/src/wechat.ts'
+import {
+  readWeChatConfig,
+  type launchWeChat,
+  type readWeChatWindow,
+  type loginSavedAccount,
+  type wechatPreview,
+} from '../../apps/server/src/wechat.ts'
 
 const gen = { session_generation: 1 }
 async function start(
@@ -21,6 +27,8 @@ async function start(
   path = ':memory:',
   launch?: typeof launchWeChat,
   inspectWindow?: typeof readWeChatWindow,
+  directLogin?: typeof loginSavedAccount,
+  preview?: typeof wechatPreview,
 ) {
   const service = new Service(path, delay)
   const auth = new Map<string, Identity>([
@@ -30,10 +38,9 @@ async function start(
     ['agent', { ...localUser, actor_type: 'agent', agent_id: 'bot' }],
     ['expired', { ...localUser, expires: 1 }],
   ])
-  const server = createServer(serverFor(auth, launch, inspectWindow, sessionRoutes(service))).listen(
-    0,
-    '127.0.0.1',
-  )
+  const server = createServer(
+    serverFor(auth, launch, inspectWindow, sessionRoutes(service), directLogin, preview),
+  ).listen(0, '127.0.0.1')
   await once(server, 'listening')
   const addr = server.address()
   assert(addr && typeof addr === 'object')
@@ -202,6 +209,81 @@ test('desktop launch requires the console, rejects arguments, and merges concurr
   assert.deepEqual(await click(key), started)
   assert.equal(calls, 1)
   assert.deepEqual(await click(), { status: 'already_running' })
+})
+test('saved account login is an explicit console action with independent idempotency', async (t) => {
+  let calls = 0
+  const { request } = await start(
+    t,
+    4,
+    ':memory:',
+    async () => 'already_running',
+    async () => 'ACCOUNT_PICKER',
+    async () => {
+      calls++
+      await wait(50)
+      return 'login_requested'
+    },
+  )
+  const url = '/local/wechat/login'
+  assert.equal((await request(url, {}, undefined, '')).status, 401)
+  assert.equal((await request(url, {})).status, 403)
+  assert.equal((await request(url, {}, undefined, 'agent')).status, 403)
+  const cookie = (await request('/local/connect', {})).headers.get('set-cookie')!.split(';')[0]
+  const context = await request('/local/context', undefined, undefined, '', { cookie })
+  const { csrf } = (await context.json()) as { csrf: string }
+  const headers = { cookie, 'X-CSRF-Token': csrf }
+  const key = id('key')
+  assert.equal((await request(url, {}, key, '', { cookie })).status, 403)
+  assert.equal((await request(url, {}, 'bad', '', headers)).status, 400)
+  assert.equal((await request(url, { pid: 1 }, key, '', headers)).status, 400)
+  assert.equal((await request(url + '?name=login', {}, key, '', headers)).status, 400)
+  assert.equal((await request('/local/wechat/launch', {}, key, '', headers)).status, 200)
+  assert.equal((await request('/local/wechat/login-state', undefined, undefined, '', headers)).status, 200)
+  assert.equal(calls, 0)
+  const click = async (idempotencyKey: string) => (await request(url, {}, idempotencyKey, '', headers)).json()
+  const requested = { status: 'login_requested' }
+  assert.deepEqual(await Promise.all([click(key), click(id('key'))]), [requested, requested])
+  assert.deepEqual(await click(key), requested)
+  assert.equal(calls, 1)
+})
+test('process preview accepts only a reference issued to this browser for this process lifetime', async (t) => {
+  const client = { pid: 300, created: '1234' }
+  let frames = 0
+  const { request } = await start(t, 4, ':memory:', undefined, undefined, undefined, {
+    list: async () => [client],
+    frame: async (target) => {
+      assert.deepEqual(target, client)
+      return ++frames === 1 ? Buffer.from('synthetic') : 'EXITED'
+    },
+  })
+  const list = '/local/wechat/processes'
+  const frame = '/local/wechat/preview/frame'
+  const connect = async () => {
+    const cookie = (await request('/local/connect', {})).headers.get('set-cookie')!.split(';')[0]
+    const context = await request('/local/context', undefined, undefined, '', { cookie })
+    return { cookie, 'X-CSRF-Token': ((await context.json()) as { csrf: string }).csrf }
+  }
+  assert.equal((await request(list)).status, 403)
+  assert.equal((await request(frame, {}, undefined, 'agent')).status, 403)
+  const headers = await connect()
+  const res = await request(list, undefined, undefined, '', headers)
+  const { processes } = (await res.json()) as { processes: { pid: number; ref: string }[] }
+  const { ref } = processes[0]
+  assert.deepEqual(processes, [{ pid: 300, ref }])
+  assert.match(ref, /^[a-f0-9]{32}$/)
+  const fetchFrame = (body: object, h: Record<string, string> = headers) =>
+    request(frame, body, undefined, '', h)
+  assert.equal((await fetchFrame({ ref }, { cookie: headers.cookie })).status, 403)
+  assert.equal((await fetchFrame({ ref }, await connect())).status, 404)
+  assert.equal((await fetchFrame({ pid: 300, ref })).status, 400)
+  assert.equal(frames, 0)
+  const picture = await fetchFrame({ ref })
+  assert.equal(picture.headers.get('cache-control'), 'no-store')
+  assert.equal(picture.headers.get('content-type'), 'image/png')
+  assert.equal(await picture.text(), 'synthetic')
+  assert.deepEqual(await (await fetchFrame({ ref })).json(), { state: 'EXITED' })
+  assert.equal((await fetchFrame({ ref })).status, 404)
+  assert.equal(frames, 2)
 })
 test('desktop login checks are console-only and cannot authenticate a mock session', async (t) => {
   let calls = 0

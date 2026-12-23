@@ -14,12 +14,14 @@
 
 只参考上述项目的部署方式。首版不复制上游源码、不增加 Git 子模块，不要求 Docker、Wine、完整桌面、VNC 或 noVNC。Qt Offscreen 暂不采用。
 
-**用户能看到什么**　Windows 下点击“扫码登录”后，微信在运行服务的电脑上打开。控制台通过 `GET /local/wechat/login-state` 检测登录窗口、扫码页和主窗口，用户可在同一电脑上选择微信登录窗口，直接扫描网页本地预览中的二维码，并在手机上确认。浏览器不向服务端发送窗口画面。Linux 桌面及 Xvfb 模式仍在规划中，虚拟显示中的首次登录尚待解决。
+**用户能看到什么**　Windows 下点击“打开微信”后，控制台通过 `GET /local/wechat/login-state` 检测本机微信窗口。若微信显示已保存的账号，用户核对账号后可点“直接登录”。此时 `POST /local/wechat/login` 重新检查窗口和控件，调用唯一可用的登录按钮，继续等待微信响应。若微信显示扫码页，用户可在同一电脑上选择微信登录窗口，扫描网页本地预览中的二维码。手机确认由微信处理。浏览器不向服务端发送窗口画面。Linux 桌面及 Xvfb 模式仍在规划中，虚拟显示中的首次登录尚待解决。
+
+**持续预览**　预览独立于登录检测。连接本机后，用户可以从 `GET /local/wechat/processes` 返回的列表选择微信进程。页面携带浏览器会话内的引用，逐帧请求 `POST /local/wechat/preview/frame`。Windows 子进程核对可执行文件、桌面会话、PID 和进程创建时间，在同一进程内重新定位唯一的可见主窗口，再通过 PrintWindow 渲染 PNG。画面仅在本机传输，禁止缓存。登录后可能显示聊天内容，停止预览或关闭页面后不再请求画面。进程退出后必须重新选择。用户也可以选择由浏览器共享单个窗口，窗口关闭时结束。
 
 ## 2. 部署与模块边界
 
 ```text
-浏览器“扫码登录”
+浏览器“打开微信”
         │  POST /local/wechat/launch
         ▼
 本机 HTTP 服务 ── 身份校验、CSRF、请求去重
@@ -39,11 +41,13 @@
 | `apps/server/src/wechat.ts` | 保留统一入口，按服务端平台分派，定义启动结果和错误 |
 | `apps/server/src/platform/desktop.ts` | 串行调度 Windows 检测，在独立的 Node.js 子进程中执行原生调用。单次超时 8 秒，空闲 15 秒后退出 |
 | `apps/server/src/platform/windows.ts` | 通过 Koffi 调用 Win32，检查同一桌面会话的微信进程、可执行文件路径和可见窗口 |
-| `apps/server/src/platform/uia.ts` | 通过 Windows UI Automation 识别窗口、聚焦登录页并读取可见登录控件。仅向服务端返回窗口状态 |
+| `apps/server/src/platform/uia.ts` | 通过 Windows UI Automation 识别窗口、聚焦登录页并读取可见登录控件。仅在用户请求直接登录时激活登录按钮，向服务端返回状态，不返回账号名 |
 | `apps/server/src/platform/linux.ts` | 识别当前用户的微信进程，校验配置路径，检查显示环境及依赖，启动并验证 |
 | `apps/web/app.js` 与 `index.html` | 使用跨平台文案，根据服务端返回结果区分桌面、虚拟显示和未知显示 |
 
 本机启动独立于模拟会话，关闭或撤销模拟会话不终止真实微信。沿用[架构文档第 21 节](architecture.md#phase-b-real-login-bridge)的阶段划分，启动测试不授予 `process.attach`、读取登录状态或小程序控制能力。保留现有 Windows 示例兼容性档案，Linux 验收结果单独记录。
+
+**Windows 已保存账号登录**　在微信 4.2.1.57 中，“进入微信”的 `mmui::XOutlineButton` 和内部文字同名。程序只匹配按钮，确认其唯一、可见、可用并持有焦点后，向该进程的 `mmui::LoginWindow` 定向发送一次回车按下与释放消息。其他受支持的按钮仍使用 UI Automation Invoke。每次请求只走其中一条路径，不自动重试。网页继续轮询，若仍停在账号页，由用户决定是否重试。仅凭通用 Qt 窗口类名无法识别主窗口，返回 `UNKNOWN`。
 
 ## 3. Linux 启动决策
 
