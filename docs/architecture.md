@@ -10,8 +10,8 @@ WeBridge 用一个控制中心管理多个微信实例。**每个运行中的实
 | --- | --- | --- |
 | 服务 | [Go 控制中心](../apps/server/main.go) 监听 `127.0.0.1`，通过 SQLite 持久化实例和操作 | 接入 Worker 心跳和能力报告 |
 | Web | [实例控制台](../apps/web/) 支持创建、查看和启停 | 按实例打开登录预览 |
-| 执行环境 | [WSLC 后端](../apps/server/builder/container/wslc.go)启动[预装微信的容器](../apps/worker/Dockerfile)，微信数据随容器删除 | 接入独立 Worker，验证重建后环境隔离 |
-| 登录与预览 | 仅测试私有显示，`RUNNING` 表示容器健康，登录状态为 `UNKNOWN` | 在容器内识别、采集窗口，验证首次登录、重建后重新登录和双实例隔离 |
+| 执行环境 | [WSLC 后端](../apps/server/builder/container/wslc.go)启动[预装微信和 Go Worker 的容器](../apps/worker/Dockerfile)，微信数据随容器删除 | 验证重建后环境隔离 |
+| 登录与预览 | [Worker HTTP](wechat-launch.zh-CN.md#worker-http) 提供窗口状态和 PNG，使用共享 API Key。`RUNNING` 表示进程和显示健康，登录状态为 `UNKNOWN` | 接入控制中心和 Web 预览，验证首次登录、重建后重新登录和双实例隔离 |
 | 自动化 | [模拟会话路由](../tests/integration/session-routes.ts) 仅供回归测试 | 先验证 Linux 能力，随后接入受限任务和 MCP |
 
 当前没有 Compose 部署。[兼容性档案](../configs/profiles/compatibility.example.json) 仍未验证。

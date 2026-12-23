@@ -9,14 +9,14 @@
 使用 [go.mod](go.mod) 指定的 Go 工具链和 [WSL 自带的 `wslc.exe`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container)。其他平台默认选择的 Docker 后端目前仅为占位实现。在 Windows 上用 PowerShell 进入仓库根目录，运行以下命令。
 
 ```powershell
-wslc build -t webridge/wechat:local apps/worker
+wslc build -f apps/worker/Dockerfile -t webridge/wechat:local .
 go run ./apps/server
 ```
 
 也可以在 Linux x86_64 上独立运行，无需挂载卷。
 
 ```sh
-docker build -t webridge/wechat:local apps/worker
+docker build -f apps/worker/Dockerfile -t webridge/wechat:local .
 docker run --rm --shm-size=256m webridge/wechat:local
 ```
 
@@ -24,13 +24,19 @@ docker run --rm --shm-size=256m webridge/wechat:local
 
 如果 WSLC 无法拉取基础镜像，可在有该镜像的开发机运行 `docker save -o wechat.tar webridge/wechat:local`，将文件复制到 Windows 后运行 `wslc load --input wechat.tar`。用 `wslc image ls` 确认标签，再启动服务。
 
-打开[实例管理页](http://127.0.0.1:3780)。服务仅监听本机回环地址，**没有登录、权限控制或用户隔离**。能访问端口的程序都可以管理全部实例，请勿对外转发。
+打开[实例管理页](http://127.0.0.1:3780)。控制中心仅监听本机回环地址，**没有登录、权限控制或用户隔离**。Worker 的 API Key 只保护容器内接口。能访问控制中心端口的程序都可以管理全部实例，请勿对外转发。
 
 服务启动时读取当前工作目录的 `config.toml`，文件不存在时使用默认值。可参考 [config.example.toml](config.example.toml) 在文件开头设置 `port`（默认 `3780`）、`runtime` 和 `db_path`。修改后重启服务。原有的 `PORT` 环境变量及 `-runtime`、`-db` 参数已停用。
 
-- 新实例默认停止。启动后，显示健康检查通过才进入 `RUNNING`。微信登录状态始终为 `UNKNOWN`。
+- 新实例默认停止。Worker HTTP 健康检查确认私有显示可用且微信主进程运行后，实例进入 `RUNNING`。微信登录状态仍为 `UNKNOWN`。
 - 新容器不挂载数据卷。**停止实例会删除容器及其中的微信数据**，下次启动会创建全新的微信环境。退出控制中心不会停止容器。
 - `db_path` 留空时，WSLC 使用 `.webridge/instances-wslc.db`。每套数据使用一个控制中心进程。启动时会核对实例记录和容器身份，恢复未完成的启停请求。
+
+## Worker HTTP
+
+在启动控制中心前设置环境变量 `WEBRIDGE_API_KEY`。WSLC 将同一个密钥传给新容器，并把容器端口 `18080` 映射到 `127.0.0.1` 的随机端口。未设置时不发布端口，只有容器内的健康检查可用。重启控制中心不会更新旧容器的密钥。
+
+用 `wslc container ls` 查找实例对应的宿主机端口。请求头使用 `Authorization: Bearer <API_KEY>`。详见[调用示例和返回码](docs/wechat-launch.zh-CN.md#worker-http)。
 
 ## 接口
 

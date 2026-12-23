@@ -3,6 +3,7 @@ package container
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"strings"
 )
@@ -69,11 +70,16 @@ func (*wslc) Start(ctx context.Context, spec Spec) error {
 	if _, err := runWSLC(ctx, "image", "inspect", workerImage); err != nil {
 		return ErrImageUnavailable
 	}
-	_, err := runWSLC(ctx, "run", "--detach", "--pull", "never",
-		"--name", "webridge-"+spec.InstanceID,
-		"--label", "webridge.instance="+spec.InstanceID,
+	args := []string{"run", "--detach", "--pull", "never",
+		"--name", "webridge-" + spec.InstanceID,
+		"--label", "webridge.instance=" + spec.InstanceID,
 		"--memory", "1g", "--shm-size", "256m", "--cpus", "1",
-		workerImage)
+	}
+	if strings.TrimSpace(os.Getenv("WEBRIDGE_API_KEY")) != "" {
+		// WSLC inherits the value by name. Keep it out of command arguments.
+		args = append(args, "--env", "WEBRIDGE_API_KEY", "--publish", "127.0.0.1::18080")
+	}
+	_, err := runWSLC(ctx, append(args, workerImage)...)
 	return err
 }
 

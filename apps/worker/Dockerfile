@@ -1,4 +1,10 @@
 ARG BASE=debian:bookworm-slim
+FROM golang:1.26.12-alpine AS builder
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY apps/worker/*.go ./apps/worker/
+RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /webridge-worker ./apps/worker
+
 FROM ${BASE}
 
 # The upstream package only declares its font dependency.
@@ -20,8 +26,9 @@ RUN curl -fsSL --retry 3 -o /tmp/wechat.deb \
     && test -x /usr/bin/wechat
 
 RUN useradd --create-home --uid 10001 worker
+COPY --from=builder /webridge-worker /usr/local/bin/webridge-worker
 USER worker
 WORKDIR /home/worker
 ENV DISPLAY=:99 XAUTHORITY=/home/worker/.Xauthority LANG=C.UTF-8
-HEALTHCHECK --interval=2s --timeout=2s --retries=5 CMD xdpyinfo >/dev/null
-CMD ["tini", "-g", "--", "sh", "-ec", "umask 077; touch \"$XAUTHORITY\"; exec xvfb-run -f \"$XAUTHORITY\" -s '-screen 0 1280x720x24 -nolisten tcp' dbus-run-session -- /usr/bin/wechat"]
+HEALTHCHECK --interval=2s --timeout=2s --retries=5 CMD curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:18080/health >/dev/null
+CMD ["tini", "-g", "--", "sh", "-ec", "umask 077; touch \"$XAUTHORITY\"; exec xvfb-run -f \"$XAUTHORITY\" -s '-screen 0 1280x720x24 -nolisten tcp' dbus-run-session -- /usr/local/bin/webridge-worker"]
