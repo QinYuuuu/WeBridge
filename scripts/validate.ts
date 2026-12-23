@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { api, routes, validate } from '../apps/server/src/schema.ts'
+import { api, routes, validate } from './schema.ts'
 import { sha } from '@webridge/core'
 
 const root = new URL('../', import.meta.url)

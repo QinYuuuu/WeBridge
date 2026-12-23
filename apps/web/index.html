@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>WeBridge · 微信登录</title>
+    <title>实例管理 · WeBridge</title>
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/app.js"></script>
   </head>
@@ -11,7 +11,7 @@
     <header>
       <div class="wrap bar">
         <div class="brand">
-          <svg viewBox="0 0 36 36" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="34" aria-hidden="true">
             <rect width="36" height="36" rx="10" fill="#12675c" />
             <path
               d="M6 14v10m24-10v10M11 9v18M25 9v18M5 21h26M11 11q7 15 14 0"
@@ -22,76 +22,51 @@
             /></svg
           >WeBridge
         </div>
-        <span id="online">正在连接</span>
+        <span id="runtime" role="status">正在连接</span>
       </div>
     </header>
     <main class="wrap">
-      <section class="login">
-        <div class="controls">
-          <div class="eyebrow">WINDOWS &nbsp; / &nbsp; 本机微信</div>
-          <h1>微信登录</h1>
-          <p>使用这台电脑上已保存的微信账号直接登录，或用手机微信扫码登录。</p>
-          <button id="retry" type="button" hidden>重新连接</button>
-          <div id="actions" hidden>
-            <p id="launch-status" role="status"></p>
-            <button id="direct" type="button" class="primary" hidden>直接登录</button>
-            <button id="launch" type="button" class="primary">打开微信</button>
-            <div class="sharing">
-              <p class="hint">选定进程后持续预览，登录后可能显示聊天内容。切换标签页不会停止预览。</p>
-              <button id="processes" type="button">选择微信进程</button>
-              <div id="sources" hidden></div>
-              <button id="preview" type="button">仅共享一个窗口</button>
-              <p id="preview-status" role="status"></p>
-              <button id="stop-preview" type="button" hidden>停止预览</button>
-            </div>
-          </div>
-          <p id="alert" role="alert" hidden></p>
+      <div class="heading">
+        <div>
+          <h1>实例管理</h1>
+          <p id="description">正在读取实例…</p>
         </div>
-        <div class="display">
-          <div id="placeholder">
-            <svg aria-hidden="true" viewBox="0 0 240 164" width="240" fill="none">
-              <circle cx="119" cy="78" r="76" fill="#d3eee7" />
-              <path d="M74 137h90M118 116v20" stroke="#46897e" stroke-width="6" stroke-linecap="round" />
-              <rect
-                x="30"
-                y="20"
-                width="176"
-                height="96"
-                rx="9"
-                fill="#fff"
-                stroke="#46897e"
-                stroke-width="4"
-              />
-              <path
-                d="M88 55V40h15m26 0h15v15m0 26v15h-15m-26 0H88V81"
-                stroke="#106b5c"
-                stroke-width="4"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-              <path d="M83 68h66" stroke="#23b38a" stroke-width="4" stroke-linecap="round" />
-              <g transform="rotate(10 182 102)">
-                <rect x="157" y="62" width="51" height="85" rx="9" fill="#106b5c" />
-                <rect x="161" y="67" width="43" height="69" rx="6" fill="#fff" />
-                <path d="M171 102l8 8 15-18" stroke="#23b38a" stroke-width="4" stroke-linecap="round" />
-              </g>
-            </svg>
-            <h2 id="step">正在连接</h2>
-            <p id="hint">正在检查本机微信服务。</p>
-          </div>
-          <video
-            id="window"
-            muted
-            autoplay
-            playsinline
-            disablepictureinpicture
-            aria-label="所选窗口的本机实时预览"
-            hidden
-          ></video>
-          <canvas id="frame" aria-label="所选微信进程的实时预览" hidden></canvas>
+        <button class="primary" id="add" disabled><span aria-hidden="true">＋</span> 创建实例</button>
+      </div>
+      <p id="error" role="alert" hidden></p>
+      <section aria-label="实例列表">
+        <div class="toolbar">
+          <strong id="count">全部实例</strong>
+          <button id="refresh">刷新</button>
+        </div>
+        <div id="items"></div>
+        <div id="empty" hidden>
+          <svg viewBox="0 0 130 108" width="120" fill="none" aria-hidden="true">
+            <circle cx="65" cy="54" r="53" fill="#e8f5f0" />
+            <g stroke="#26796b" stroke-linejoin="round" stroke-width="2.5">
+              <path fill="#c1e3d9" d="m29 48 36 19 36-19v25L65 92 29 73z" />
+              <path fill="#fff" d="m29 48 36-19 36 19-36 19z" />
+              <path fill="#88cabb" d="m29 34 36 19 36-19v12L65 65 29 46z" />
+              <path fill="#fff" d="m29 34 36-19 36 19-36 19z" />
+              <path d="M65 53v12m0 3v24M39 64l13 7" />
+            </g>
+          </svg>
+          <h2>还没有实例</h2>
+          <p>创建第一个实例，再按需启动。</p>
         </div>
       </section>
-      <footer>画面仅在本机传输，不保存。停止预览或关闭页面即可结束共享。</footer>
     </main>
+    <dialog aria-labelledby="title">
+      <form>
+        <h2 id="title">创建实例</h2>
+        <label for="name">实例名称</label>
+        <input id="name" required maxlength="64" autocomplete="off" autofocus placeholder="例如，开发测试" />
+        <p>新实例默认停止，启动后使用独立的数据卷。</p>
+        <p id="form-error" role="alert" hidden></p>
+        <div class="actions">
+          <button type="button" id="cancel">取消</button><button class="primary">创建</button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

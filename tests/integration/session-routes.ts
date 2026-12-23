@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { exists, requireThat, type Identity } from '@webridge/core'
-import { readWrite, send, type RouteHandler } from '../../apps/server/src/http.ts'
-import { routes, validQuery } from '../../apps/server/src/schema.ts'
-import type { Service } from '../../apps/server/src/service.ts'
-import type { RecordOfSession } from '../../apps/server/src/store.ts'
+import { readWrite, send, type RouteHandler } from '../fixtures/session/http.ts'
+import { routes, validQuery } from '../../scripts/schema.ts'
+import type { Service } from '../fixtures/session/service.ts'
+import type { RecordOfSession } from '../fixtures/session/store.ts'
 
 function stream(
   service: Service,

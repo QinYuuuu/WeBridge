@@ -1,64 +1,56 @@
-# WeBridge · 本机微信登录
+# WeBridge · Go 控制中心
 
 [English](README.md) | **简体中文**
 
-在 Windows 电脑上从浏览器使用微信已保存的账号直接登录，也可预览微信登录窗口并用手机扫码。登录和手机确认由微信处理。WeBridge 不会上传、保存或解析二维码。 [平台架构](docs/architecture.md)规划了 Go 控制中心和每实例一个 Linux 容器的部署方式，目前仍处于设计阶段。
+用浏览器创建、查看、启动和停止实例。每个运行实例使用独立的 Docker 容器和持久卷。当前[测试镜像](apps/worker/Dockerfile)只运行 Xvfb，健康检查验证显示可用、卷可写。**尚未接入微信登录和画面预览。** 原 Windows Node 服务和 `/local/*` 路由已移除。
 
-## 本地启动
+## 启动
 
-需要 Node.js 22.13 或更高版本、Windows 微信和支持窗口共享的桌面浏览器（Edge 或 Chrome）。请在项目根目录运行以下命令。
+需要 [go.mod](go.mod) 指定的 Go 工具链、Docker CLI 和 Linux 容器环境。在仓库根目录执行以下命令。
 
-```powershell
-npm ci
-if (-not (Test-Path -LiteralPath config.toml)) {
-    Copy-Item -LiteralPath config.example.toml -Destination config.toml
-}
+```sh
+docker build -t webridge/xvfb-test:local apps/worker
+go run ./apps/server
 ```
 
-在 [config.toml](config.example.toml) 的 `[wechat.windows]` 下将 `path` 设为本机 `Weixin.exe` 或 `WeChat.exe` 的绝对路径。旧版配置请将 `[wechat]` 改为 `[wechat.windows]`。Git 会忽略本机配置。Linux 目前仅支持读取配置，详见[启动设计](docs/wechat-launch.zh-CN.md)。
+如果 Go 在 Windows 上、Docker 在 WSL 的 Ubuntu-22.04 中，可直接从 PowerShell 运行以下命令。
 
 ```powershell
-npm start
+wsl.exe -d Ubuntu-22.04 -- docker build -t webridge/xvfb-test:local apps/worker
+go run ./apps/server -docker-wsl Ubuntu-22.04
 ```
 
-打开[本机登录页](http://127.0.0.1:3780)，页面会自动连接。启动前可设置 `$env:PORT` 更改端口。开发时使用 `npm run dev` 监听 TypeScript 变化并自动重启服务。
+打开[实例管理页](http://127.0.0.1:3780)。服务仅监听本机回环地址，**没有登录、权限控制或用户隔离**。能访问端口的程序都可以管理全部实例，请勿对外转发。可用环境变量 `PORT` 修改端口。
 
-**仅用于可信的单用户开发机。** 服务只监听 `127.0.0.1`，能访问该端口的本机用户和程序可能操作微信或读取预览。请勿转发端口或通过反向代理对外开放。
+- 新实例默认停止。启动后，显示健康检查通过才进入 `RUNNING`。微信登录状态始终为 `UNKNOWN`。
+- 停止会移除容器并保留卷。再次启动会挂载同一卷。退出控制中心不会停止容器。
+- SQLite 默认存放在 `.webridge/instances-docker.db`，可用 `-db` 指定路径。每套数据使用一个控制中心进程和同一个 Docker 引擎。启动时会核对实例记录、容器标签和卷，恢复未完成的启停请求。
 
-## 在网页上登录
+## 接口
 
-1. 点“打开微信”启动或定位本机微信。如果窗口未出现，请检查任务栏或系统托盘。
-2. **使用已保存的账号**时，在微信窗口核对账号，回到网页点“直接登录”，按微信提示完成手机确认。无需共享窗口。若数秒后微信仍停在账号页，可点“重试直接登录”或在客户端手动点“进入微信”。如需换号，在微信中点“切换账号”后继续扫码。
-3. **扫码登录**时，可直接扫描微信窗口中的二维码，也可以按下方说明在网页预览后扫码。请在手机上核对登录设备后再确认。二维码过期时请在客户端刷新。
-
-“停止检测”只结束登录状态轮询。轮询最多持续 3 分钟，不控制预览。主窗口出现不能证明账号身份。
-
-## 持续预览
-
-点“选择微信进程”，再点对应的“预览微信 · PID …”。账号页、扫码页、手机确认页和登录后的窗口都可以预览。登录后可能显示聊天内容。切换标签页或停止登录检测不会停止预览。点“停止预览”、刷新或关闭网页会结束传输。
-
-进程预览仅通过本机接口按需传输 PNG 帧，不保存图片。微信更换窗口时会在同一进程内重新查找，窗口最小化、暂时隐藏或存在多个候选窗口时暂停画面。若进程退出或重启，需重新选择。部分客户端可能无法渲染画面，可点“仅共享一个窗口”，在浏览器中授权共享指定窗口。此模式在浏览器本地显示，所选窗口关闭后需重新选择。
-
-## 本机接口
-
-| 请求 | 用途 |
+| 请求 | 行为 |
 | --- | --- |
-| `GET /local/context` | 由同源页面自动建立或复用本机会话，设置 HttpOnly、Secure、SameSite=Strict Cookie 并返回 CSRF 令牌 |
-| `POST /local/wechat/launch` | 提交空对象 `{}`，需要 Cookie、CSRF 令牌和幂等键。返回 `started` 或 `already_running` |
-| `POST /local/wechat/login` | 提交空对象 `{}`，需要 Cookie、CSRF 令牌和幂等键。仅在已保存账号页调用唯一可用的登录按钮。`login_requested` 仅表示已触发按钮，登录结果以微信为准 |
-| `GET /local/wechat/login-state` | 仅用本机用户 Cookie 读取指定客户端的窗口状态 |
-| `GET /local/wechat/processes` | 返回可预览进程的 PID 和本次浏览器会话专用的引用 |
-| `POST /local/wechat/preview/frame` | 使用 Cookie、CSRF 令牌、幂等键和 `{ "ref": "…" }` 请求一帧画面，或返回等待、退出、画面不可用状态 |
+| `POST /v1/instances` | 提交 `{"name":"测试实例"}` 或 `{}`，返回 201 和实例信息。名称最长 64 个字符 |
+| `GET /v1/instances` | 返回 `runtime` 和 `items` |
+| `GET /v1/instances/{id}` | 返回期望状态、实际状态、卷引用、运行代次和最近错误 |
+| `POST /v1/instances/{id}/start`、`POST /v1/instances/{id}/stop` | 提交 `{}`，返回 202、操作记录和查询地址 `Location` |
+| `GET /v1/operations/{id}` | 查询 `QUEUED`、`RUNNING`、`SUCCEEDED`、`FAILED` 或 `UNKNOWN_EFFECT` |
 
-服务端只接受与配置路径匹配的本机微信进程引用，不接受任意 PID、窗口句柄、可执行文件或启动参数。
+POST 需要 `Content-Type: application/json` 和 16–200 字节的 `Idempotency-Key`。同一实例同一动作使用同一个键可查询原操作。创建时重复使用同一键但更改名称，或在已有操作执行时提交新操作，返回 409。结果不确定时先查看实例状态。
 
-## 开发和验证
+## 开发
 
-[apps/server](apps/server/) 提供本机接口和 Windows 窗口识别，[apps/web](apps/web/) 为同一服务托管的静态页面。默认服务不创建模拟数据库，不注册模拟会话或 `/v1` 业务路由。旧的适配器与[会话路由](tests/integration/session-routes.ts)仅用于回归测试。[架构设计](docs/architecture.md)和 [OpenAPI](packages/contracts/openapi.yaml) 描述的自动化能力尚未接入真实账号。
+[路由](apps/server/api/router/) → [HTTP 处理](apps/server/api/handler/) → [业务组件](apps/server/component/) → [数据库](apps/server/builder/store/database/) 和 [容器接口](apps/server/builder/container/)。[Web](apps/web/) 编译进 Go 程序。新增后端需实现 `container.Runtime` 的 `Inspect`、`Start`、`Stop`。目前只有 Docker，`-docker-wsl` 只是选择执行 Docker CLI 的位置。
 
-| 命令 | 范围 |
-| --- | --- |
-| `npm run check` | TypeScript 类型检查 |
-| `npm test` | 登录接口鉴权、并发、幂等及隔离的会话回归测试 |
-| `npm run test:web` | Edge 桌面和窄屏流程，使用合成画面测试窗口预览。可用 `CHROME_PATH` 选择 Chromium 浏览器 |
-| `npm run validate` | 校验设计契约、示例和兼容性档案，生成[静态报告](reports/validation_report.json) |
+```sh
+go test ./...
+go vet ./...
+# 修改 Runtime 接口后重新生成测试替身
+go run github.com/vektra/mockery/v2@v2.53.8
+# 在已构建测试镜像的 Linux 主机上运行双实例测试
+WEBRIDGE_DOCKER_TEST=1 go test -count=1 -v ./apps/server/builder/container
+```
+
+在 Windows 上测试 WSL 中的 Docker 时，设置 `$env:WEBRIDGE_DOCKER_WSL='Ubuntu-22.04'` 和 `$env:WEBRIDGE_DOCKER_TEST='1'` 后运行同一条 `go test` 命令。测试会清理自己创建的容器与卷。
+
+Node.js 22.13+ 仅用于开发工具。运行 `npm ci` 后，`npm run check` 检查类型和 Go 代码，`npm test` 运行 Go 测试和历史会话回归，`npm run test:web` 使用 Edge 或 `CHROME_PATH` 指定的浏览器验证控制台，`npm run validate` 校验[早期会话契约](packages/contracts/openapi.yaml)。这些会话路由只存在于测试中。后续计划见[架构设计](docs/architecture.md)。
