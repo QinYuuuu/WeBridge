@@ -1,0 +1,4 @@
+port = 3780
+runtime = "wslc"
+# Leave empty to use .webridge/instances-<runtime>.db.
+db_path = ""

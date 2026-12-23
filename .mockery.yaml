@@ -6,3 +6,6 @@ packages:
   webridge/apps/server/builder/container:
     interfaces:
       Runtime:
+  webridge/apps/server/component:
+    interfaces:
+      InstanceComponent:

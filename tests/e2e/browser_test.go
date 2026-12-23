@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	mockcontainer "webridge/_mocks/webridge/apps/server/builder/container"
+	"webridge/apps/server/api/handler"
 	"webridge/apps/server/api/router"
 	"webridge/apps/server/builder/container"
 	"webridge/apps/server/component"
@@ -33,12 +34,13 @@ func TestInstanceConsole(t *testing.T) {
 	})
 	c, err := component.NewTestInstanceComponent(runtime)
 	require.NoError(t, err)
-	defer c.Close()
+	api := router.NewWithHandler(handler.NewInstanceHandlerWithComponent(c, "mock"))
+	defer api.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
-	go func() { defer close(done); c.Run(ctx) }()
+	go func() { defer close(done); api.Run(ctx) }()
 	defer func() { cancel(); <-done }()
-	server := httptest.NewServer(router.New(c, "mock"))
+	server := httptest.NewServer(api)
 	defer server.Close()
 	cmd := exec.CommandContext(ctx, "node", "--import", "tsx", "browser.ts")
 	cmd.Env = append(os.Environ(), "WEBRIDGE_TEST_URL="+server.URL)
