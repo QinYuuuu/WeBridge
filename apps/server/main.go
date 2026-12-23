@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"webridge/apps/server/api/router"
+	"webridge/apps/server/builder/store/database"
 	"webridge/apps/server/common/config"
 )
 
@@ -31,11 +33,14 @@ func serve() error {
 		return err
 	}
 	defer listener.Close()
+	if err := database.InitDB(database.DBConfig{Dialect: database.DialectSQLite, DSN: cfg.DBPath}); err != nil {
+		return fmt.Errorf("initialize database: %w", err)
+	}
+	db := database.GetDB()
 	api, err := router.New(cfg)
 	if err != nil {
-		return err
+		return errors.Join(err, db.Close())
 	}
-	defer api.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	server := &http.Server{Handler: api, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
@@ -54,8 +59,10 @@ func serve() error {
 	stop()
 	<-shutdown
 	<-done
+	apiErr := api.Close()
+	dbErr := db.Close()
 	if err == http.ErrServerClosed {
-		return nil
+		err = nil
 	}
-	return err
+	return errors.Join(err, apiErr, dbErr)
 }

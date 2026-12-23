@@ -18,6 +18,7 @@ import (
 	"webridge/apps/server/api/router"
 	"webridge/apps/server/builder/container"
 	"webridge/apps/server/component"
+	"webridge/apps/server/tests/internal/testutil"
 )
 
 func TestInstanceConsole(t *testing.T) {
@@ -33,8 +34,8 @@ func TestInstanceConsole(t *testing.T) {
 		}
 		return container.State{}, nil
 	})
-	c, err := component.NewTestInstanceComponent(runtime)
-	require.NoError(t, err)
+	testutil.InitDB(t, ":memory:")
+	c := component.NewInstanceComponentWithRuntime(runtime, "")
 	runBrowser(t, c, "mock")
 }
 

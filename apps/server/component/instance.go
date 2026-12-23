@@ -34,7 +34,6 @@ type Instance interface {
 }
 
 type instanceComponentImpl struct {
-	db            *database.DB
 	instances     database.InstanceStore
 	operations    database.OperationStore
 	runtime       container.Runtime
@@ -43,54 +42,33 @@ type instanceComponentImpl struct {
 	previews      previewStore
 }
 
+// NewInstanceComponent requires database.InitDB to have completed at startup.
 func NewInstanceComponent(cfg *config.Config) (Instance, error) {
 	key := strings.TrimSpace(cfg.WorkerAPIKey)
 	rt, err := newRuntime(cfg.Runtime, key)
 	if err != nil {
 		return nil, err
 	}
-	path := cfg.DBPath
-	if path == "" {
-		path = ".webridge/instances-" + cfg.Runtime + ".db"
-	}
-	c, err := newInstanceComponent(path, rt)
-	if err != nil {
-		return nil, err
+	return NewInstanceComponentWithRuntime(rt, key), nil
+}
+
+// NewInstanceComponentWithRuntime uses the caller's runtime and the shared database.
+func NewInstanceComponentWithRuntime(rt container.Runtime, key string) Instance {
+	c := &instanceComponentImpl{
+		instances:  database.NewInstanceStore(),
+		operations: database.NewOperationStore(),
+		runtime:    rt,
+		wake:       make(chan struct{}, 1),
 	}
 	if key != "" {
 		c.clientForPort = func(port uint16) worker.Client { return worker.NewClient(port, key) }
 	}
-	return c, nil
-}
-
-// NewTestInstanceComponent runs integration tests with an isolated in-memory database.
-func NewTestInstanceComponent(rt container.Runtime) (Instance, error) {
-	c, err := newInstanceComponent(":memory:", rt)
-	if err != nil {
-		return nil, err
-	}
-	return c, nil
-}
-
-func newInstanceComponent(path string, rt container.Runtime) (*instanceComponentImpl, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	db, err := database.NewDB(ctx, database.DBConfig{Dialect: database.DialectSQLite, DSN: path})
-	if err != nil {
-		return nil, err
-	}
-	return &instanceComponentImpl{
-		db:         db,
-		instances:  database.NewInstanceStoreWithDB(db),
-		operations: database.NewOperationStoreWithDB(db),
-		runtime:    rt,
-		wake:       make(chan struct{}, 1),
-	}, nil
+	return c
 }
 
 func (c *instanceComponentImpl) Close() error {
 	c.previews.closeAll()
-	return c.db.Close()
+	return nil
 }
 
 func instanceDTO(i database.Instance) types.Instance {

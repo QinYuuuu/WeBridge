@@ -22,6 +22,7 @@ import (
 	"webridge/apps/server/common/config"
 	"webridge/apps/server/common/types"
 	"webridge/apps/server/component"
+	"webridge/apps/server/tests/internal/testutil"
 )
 
 // Run explicitly with a local webridge/wechat:local image. No frame is saved.
@@ -33,6 +34,7 @@ func TestWSLCWorker(t *testing.T) {
 	cfg, err := config.Load()
 	require.NoError(t, err)
 	ctx := t.Context()
+	closeDB := testutil.InitDB(t, cfg.DBPath)
 	initial, err := component.NewInstanceComponent(cfg)
 	require.NoError(t, err)
 	instance, err := initial.Create(ctx, uuid.NewString(), "worker test")
@@ -40,8 +42,10 @@ func TestWSLCWorker(t *testing.T) {
 	start, err := initial.Submit(ctx, instance.ID, "start", uuid.NewString())
 	require.NoError(t, err)
 	require.NoError(t, initial.Close())
+	closeDB()
 
 	// Reopen the same SQLite file to recover the pending start.
+	testutil.InitDB(t, cfg.DBPath)
 	c, err := component.NewInstanceComponent(cfg)
 	require.NoError(t, err)
 	rt := container.NewWSLC(cfg.WorkerAPIKey)
