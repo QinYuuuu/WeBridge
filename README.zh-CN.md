@@ -36,7 +36,7 @@ docker run --rm --shm-size=256m webridge/wechat:local
 
 在启动控制中心前设置环境变量 `WEBRIDGE_API_KEY`。WSLC 将同一个密钥传给新容器，并把容器端口 `18080` 映射到 `127.0.0.1` 的随机端口。未设置时不发布端口，只有容器内的健康检查可用。重启控制中心不会更新旧容器的密钥。
 
-用 `wslc container ls` 查找实例对应的宿主机端口。请求头使用 `Authorization: Bearer <API_KEY>`。详见[调用示例和返回码](docs/wechat-launch.zh-CN.md#worker-http)。
+[Server 客户端](apps/server/builder/worker/client.go)通过 WSLC 自动查找当前容器的回环端口。查询运行中实例的详情时，控制中心使用 `Authorization: Bearer <API_KEY>` 获取实时微信状态。成功时响应包含 `wechat`，失败时包含 `worker_error`，不改变实例启停结果。未配置密钥时跳过查询。实例列表不逐个请求 Worker。控制中心暂不对外提供画面接口。详见[调用示例和返回码](docs/wechat-launch.zh-CN.md#worker-http)。
 
 ## 接口
 
@@ -44,7 +44,7 @@ docker run --rm --shm-size=256m webridge/wechat:local
 | --- | --- |
 | `POST /v1/instances` | 提交 `{"name":"测试实例"}` 或 `{}`，返回 201 和实例信息。名称最长 64 个字符 |
 | `GET /v1/instances` | 返回 `runtime` 和 `items` |
-| `GET /v1/instances/{id}` | 返回期望状态、实际状态、运行代次和最近错误 |
+| `GET /v1/instances/{id}` | 返回期望状态、实际状态、运行代次、最近错误和可用的微信状态 |
 | `POST /v1/instances/{id}/start`、`POST /v1/instances/{id}/stop` | 提交 `{}`，返回 202、操作记录和查询地址 `Location` |
 | `GET /v1/operations/{id}` | 查询 `QUEUED`、`RUNNING`、`SUCCEEDED`、`FAILED` 或 `UNKNOWN_EFFECT` |
 
@@ -57,8 +57,10 @@ POST 需要 `Content-Type: application/json` 和 16–200 字节的 `Idempotency
 ```sh
 go test ./...
 go vet ./...
-# 修改 container.Runtime 或 component.InstanceComponent 后重新生成测试替身
+# 修改 .mockery.yaml 中列出的接口后，在仓库根目录重新生成测试替身
 go run github.com/vektra/mockery/v2@v2.53.8
 ```
+
+测试替身生成在 [apps/server/_mocks](apps/server/_mocks/)。Handler 单测使用 Component 替身，Component 单测只使用 Builder 层的容器、Store 和 Worker Client 替身。涉及真实 SQLite 和 WSLC 的跨层验证放在 [tests/integration](tests/integration/)，WSLC 需要[显式开启](docs/wechat-launch.zh-CN.md#从控制中心查询)。
 
 Node.js 22.13+ 仅用于开发工具。运行 `npm ci` 后，`npm run check` 检查类型和 Go 代码，`npm test` 运行 Go 测试和历史会话回归，`npm run test:web` 使用 Edge 或 `CHROME_PATH` 指定的浏览器验证控制台，`npm run validate` 校验[早期会话契约](packages/contracts/openapi.yaml)。这些会话路由只存在于测试中。后续计划见[架构设计](docs/architecture.md)。

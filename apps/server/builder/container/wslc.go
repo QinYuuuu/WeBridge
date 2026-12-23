@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -38,11 +39,26 @@ type containerInfo struct {
 	ID, Name string
 	Config   struct{ Labels map[string]string }
 	Mounts   []json.RawMessage
+	Ports    map[string][]struct{ HostIP, HostPort string }
 	State    struct {
 		Running   bool
 		StartedAt string
 		Health    struct{ Status string }
 	}
+}
+
+// WSLC reports published ports at the top level. Invalid bindings must
+// disable Worker access without preventing lifecycle operations such as Stop.
+func (ctr containerInfo) workerPort() uint16 {
+	bindings := ctr.Ports["18080/tcp"]
+	if !ctr.State.Running || len(bindings) != 1 || bindings[0].HostIP != "127.0.0.1" {
+		return 0
+	}
+	port, err := strconv.ParseUint(bindings[0].HostPort, 10, 16)
+	if err != nil {
+		return 0
+	}
+	return uint16(port)
 }
 
 func parseInspect(data, id string, spec Spec) (State, error) {
@@ -60,9 +76,10 @@ func parseInspect(data, id string, spec Spec) (State, error) {
 	}
 	return State{
 		Exists: true, Running: ctr.State.Running,
-		BootID:   ctr.ID + "@" + ctr.State.StartedAt,
-		Ready:    ctr.State.Health.Status == "healthy",
-		Starting: ctr.State.Health.Status == "starting",
+		BootID:     ctr.ID + "@" + ctr.State.StartedAt,
+		WorkerPort: ctr.workerPort(),
+		Ready:      ctr.State.Health.Status == "healthy",
+		Starting:   ctr.State.Health.Status == "starting",
 	}, nil
 }
 

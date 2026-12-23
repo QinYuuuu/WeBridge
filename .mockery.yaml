@@ -1,11 +1,18 @@
 with-expecter: true
 disable-func-mocks: true
-dir: "_mocks/{{.PackagePath}}"
+dir: "apps/server/_mocks/{{.PackagePath}}"
 resolve-type-alias: false
 packages:
   webridge/apps/server/builder/container:
     interfaces:
       Runtime:
+  webridge/apps/server/builder/store/database:
+    interfaces:
+      InstanceStore:
+      OperationStore:
+  webridge/apps/server/builder/worker:
+    interfaces:
+      Client:
   webridge/apps/server/component:
     interfaces:
       InstanceComponent:
