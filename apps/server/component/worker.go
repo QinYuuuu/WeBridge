@@ -20,7 +20,7 @@ func (c *instanceComponentImpl) workerClient(ctx context.Context, i types.Instan
 	if err != nil {
 		return nil, err
 	}
-	return c.clientForPort(port), nil
+	return c.workerClients.ForPort(port), nil
 }
 
 func (c *instanceComponentImpl) workerPort(ctx context.Context, i types.Instance) (uint16, error) {

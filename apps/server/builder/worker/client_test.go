@@ -26,6 +26,16 @@ func serve(t *testing.T, h http.HandlerFunc) uint16 {
 	return uint16(s.Listener.Addr().(*net.TCPAddr).Port)
 }
 
+func TestClientFactory(t *testing.T) {
+	require.Nil(t, NewClientFactory(""))
+	require.Nil(t, NewClientFactory("  "))
+	factory := NewClientFactory(" test-key ")
+	require.NotNil(t, factory)
+	for _, port := range []uint16{62151, 62152} {
+		require.Equal(t, NewClient(port, "test-key"), factory.ForPort(port))
+	}
+}
+
 func TestClient(t *testing.T) {
 	var buf bytes.Buffer
 	require.NoError(t, png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2, 3))))

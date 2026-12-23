@@ -61,7 +61,7 @@ func (s *previewStore) purge(instance string) {
 }
 
 func (c *instanceComponentImpl) OpenPreview(ctx context.Context, id, token, key string) (types.Preview, error) {
-	if c.clientForPort == nil {
+	if c.workerClients == nil {
 		return types.Preview{}, types.ErrPreviewDisabled
 	}
 	row, err := c.instances.FindByPublicID(ctx, id)
@@ -134,6 +134,9 @@ func (c *instanceComponentImpl) previewInstance(ctx context.Context, p previewGr
 }
 
 func (c *instanceComponentImpl) PreviewFrame(ctx context.Context, id, preview, token string) (*types.PreviewFrame, error) {
+	if c.workerClients == nil {
+		return nil, types.ErrPreviewDisabled
+	}
 	p, err := c.previews.lookup(id, preview, token)
 	if err != nil {
 		return nil, err
@@ -148,7 +151,7 @@ func (c *instanceComponentImpl) PreviewFrame(ctx context.Context, id, preview, t
 	if err != nil {
 		return nil, workerFailure(bounded, err)
 	}
-	frame, err := c.clientForPort(port).Frame(bounded)
+	frame, err := c.workerClients.ForPort(port).Frame(bounded)
 	if err != nil {
 		return nil, workerFailure(bounded, err)
 	}

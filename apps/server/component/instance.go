@@ -37,33 +37,29 @@ type instanceComponentImpl struct {
 	instances     database.InstanceStore
 	operations    database.OperationStore
 	runtime       container.Runtime
-	clientForPort func(uint16) worker.Client
+	workerClients worker.ClientFactory
 	wake          chan struct{}
 	previews      previewStore
 }
 
 // NewInstanceComponent requires database.InitDB to have completed at startup.
 func NewInstanceComponent(cfg *config.Config) (Instance, error) {
-	key := strings.TrimSpace(cfg.WorkerAPIKey)
-	rt, err := newRuntime(cfg.Runtime, key)
+	rt, err := container.NewRuntime(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return NewInstanceComponentWithRuntime(rt, key), nil
+	return NewInstanceComponentWithRuntime(rt, cfg.WorkerAPIKey), nil
 }
 
 // NewInstanceComponentWithRuntime uses the caller's runtime and the shared database.
 func NewInstanceComponentWithRuntime(rt container.Runtime, key string) Instance {
-	c := &instanceComponentImpl{
-		instances:  database.NewInstanceStore(),
-		operations: database.NewOperationStore(),
-		runtime:    rt,
-		wake:       make(chan struct{}, 1),
+	return &instanceComponentImpl{
+		instances:     database.NewInstanceStore(),
+		operations:    database.NewOperationStore(),
+		runtime:       rt,
+		workerClients: worker.NewClientFactory(key),
+		wake:          make(chan struct{}, 1),
 	}
-	if key != "" {
-		c.clientForPort = func(port uint16) worker.Client { return worker.NewClient(port, key) }
-	}
-	return c
 }
 
 func (c *instanceComponentImpl) Close() error {
@@ -106,7 +102,7 @@ func (c *instanceComponentImpl) Get(ctx context.Context, id string) (types.Insta
 		return types.Instance{}, err
 	}
 	item := instanceDTO(*i)
-	if c.clientForPort == nil || !workerReady(item) {
+	if c.workerClients == nil || !workerReady(item) {
 		return item, nil
 	}
 	return c.withWorkerStatus(ctx, item)

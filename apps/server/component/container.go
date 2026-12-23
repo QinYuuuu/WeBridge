@@ -3,23 +3,11 @@ package component
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"webridge/apps/server/builder/container"
 	"webridge/apps/server/common/types"
 )
-
-func newRuntime(mode, workerAPIKey string) (container.Runtime, error) {
-	switch mode {
-	case "wslc":
-		return container.NewWSLC(workerAPIKey), nil
-	case "docker":
-		return container.NewDocker(), nil
-	default:
-		return nil, fmt.Errorf("invalid runtime %q", mode)
-	}
-}
 
 // Periodic inspection is read-only. A pending operation or startup recovery
 // may change the environment after checking its current state.
