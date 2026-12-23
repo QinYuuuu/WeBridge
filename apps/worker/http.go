@@ -16,7 +16,6 @@ type status struct {
 }
 
 type window struct {
-	id     uint32
 	Width  uint16 `json:"width"`
 	Height uint16 `json:"height"`
 }

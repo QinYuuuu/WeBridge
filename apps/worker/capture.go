@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"image"
+	"image/draw"
 	"image/png"
 
 	"github.com/jezek/xgb"
@@ -10,43 +11,68 @@ import (
 	"github.com/jezek/xgb/xproto"
 )
 
-// Each request owns a short-lived X connection. Closing it releases both
-// the automatic redirect and the named pixmap, including on error.
-func capturePNG(conn *xgb.Conn, target window) []byte {
-	if target.Width > 4096 || target.Height > 4096 || int(target.Width)*int(target.Height) > 4<<20 {
-		return nil
+// Bound the output PNG and the work needed for overlapping windows separately.
+func previewBounds(layers []layer) image.Rectangle {
+	var bounds image.Rectangle
+	pixels := 0
+	for _, l := range layers {
+		bounds = bounds.Union(l.rect)
+		if l.rect.Empty() || bounds.Dx() > 4096 || bounds.Dy() > 4096 || bounds.Dx()*bounds.Dy() > 4<<20 {
+			return image.Rectangle{}
+		}
+		pixels += l.rect.Dx() * l.rect.Dy()
+		if pixels > 16<<20 {
+			return image.Rectangle{}
+		}
 	}
-	if composite.Init(conn) != nil {
+	return bounds
+}
+
+// Each request owns a short-lived X connection. Closing it releases all
+// redirects and named pixmaps, including on error. Never read the root image.
+func capturePNG(conn *xgb.Conn, layers []layer, bounds image.Rectangle) []byte {
+	if xproto.Setup(conn).ImageByteOrder != xproto.ImageOrderLSBFirst || composite.Init(conn) != nil {
 		return nil
 	}
 	if _, err := composite.QueryVersion(conn, 0, 4).Reply(); err != nil {
 		return nil
 	}
-	id := xproto.Window(target.id)
-	if composite.RedirectWindowChecked(conn, id, composite.RedirectAutomatic).Check() != nil {
-		return nil
+	canvas := image.NewRGBA(bounds)
+	for _, l := range layers {
+		if composite.RedirectWindowChecked(conn, l.id, composite.RedirectAutomatic).Check() != nil {
+			return nil
+		}
+		pixmap, err := xproto.NewPixmapId(conn)
+		if err != nil || composite.NameWindowPixmapChecked(conn, l.id, pixmap).Check() != nil {
+			return nil
+		}
+		offset := int16(l.border)
+		img, err := xproto.GetImage(conn, xproto.ImageFormatZPixmap, xproto.Drawable(pixmap),
+			offset, offset, uint16(l.rect.Dx()), uint16(l.rect.Dy()), 0xffffffff).Reply()
+		if err != nil || !drawWindow(canvas, l.rect, img.Depth, img.Data) {
+			return nil
+		}
 	}
-	pixmap, err := xproto.NewPixmapId(conn)
-	if err != nil || composite.NameWindowPixmapChecked(conn, id, pixmap).Check() != nil {
-		return nil
-	}
-	img, err := xproto.GetImage(conn, xproto.ImageFormatZPixmap, xproto.Drawable(pixmap),
-		0, 0, target.Width, target.Height, 0xffffffff).Reply()
-	if err != nil || (img.Depth != 24 && img.Depth != 32) || xproto.Setup(conn).ImageByteOrder != xproto.ImageOrderLSBFirst {
-		return nil
-	}
-	return encodePNG(int(target.Width), int(target.Height), img.Data)
+	return encodePNG(canvas)
 }
 
-// The image's little-endian TrueColor Xvfb uses 32 bits per pixel.
-func encodePNG(width, height int, pixels []byte) []byte {
-	if width <= 0 || height <= 0 || len(pixels) != width*height*4 {
-		return nil
+// Xvfb returns little-endian BGRX or premultiplied BGRA, four bytes per pixel.
+func drawWindow(canvas *image.RGBA, rect image.Rectangle, depth byte, pixels []byte) bool {
+	if (depth != 24 && depth != 32) || len(pixels) != rect.Dx()*rect.Dy()*4 {
+		return false
 	}
-	img := image.NewRGBA(image.Rect(0, 0, width, height))
 	for i := 0; i < len(pixels); i += 4 {
-		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = pixels[i+2], pixels[i+1], pixels[i], 255
+		pixels[i], pixels[i+2] = pixels[i+2], pixels[i]
+		if depth == 24 {
+			pixels[i+3] = 255
+		}
 	}
+	src := &image.RGBA{Pix: pixels, Stride: rect.Dx() * 4, Rect: rect}
+	draw.Draw(canvas, rect, src, rect.Min, draw.Over)
+	return true
+}
+
+func encodePNG(img *image.RGBA) []byte {
 	var buf bytes.Buffer
 	encoder := png.Encoder{CompressionLevel: png.BestSpeed}
 	if err := encoder.Encode(&buf, img); err != nil {
