@@ -36,10 +36,13 @@ func (*wslc) Inspect(ctx context.Context, spec Spec) (State, error) {
 
 type containerInfo struct {
 	ID, Name string
-	Config   struct{ Labels map[string]string }
-	Mounts   []json.RawMessage
-	Ports    map[string][]struct{ HostIP, HostPort string }
-	State    struct {
+	Config   struct {
+		Labels          map[string]string
+		Entrypoint, Cmd []string
+	}
+	Mounts []json.RawMessage
+	Ports  map[string][]struct{ HostIP, HostPort string }
+	State  struct {
 		Running   bool
 		StartedAt string
 		Health    struct{ Status string }
@@ -104,23 +107,42 @@ func (w *wslc) Start(ctx context.Context, spec Spec) error {
 	}
 	data, err := runWSLC(ctx, "image", "inspect", workerImage)
 	var images []containerInfo
-	if err != nil || json.Unmarshal([]byte(data), &images) != nil || len(images) != 1 ||
-		images[0].ID == "" || images[0].imagePort() == "" {
+	if err != nil || json.Unmarshal([]byte(data), &images) != nil || len(images) != 1 {
 		return ErrImageUnavailable
+	}
+	args, err := w.runArgs(spec, images[0])
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, "wslc.exe", args...)
+	// Only the launch subprocess needs the key. Keep it out of command arguments.
+	cmd.Env = append(cmd.Environ(), "WEBRIDGE_API_KEY="+w.apiKey)
+	return cmd.Run()
+}
+
+func (w *wslc) runArgs(spec Spec, image containerInfo) ([]string, error) {
+	port := image.imagePort()
+	if image.ID == "" || port == "" || len(image.Config.Entrypoint)+len(image.Config.Cmd) == 0 {
+		return nil, ErrImageUnavailable
 	}
 	args := []string{"run", "--detach", "--pull", "never",
 		"--name", "webridge-" + spec.InstanceID,
 		"--label", "webridge.instance=" + spec.InstanceID,
 		"--memory", "1g", "--shm-size", "256m", "--cpus", "1",
+		// WSLC gates namespace creation and chroot for the WeChatAppEx
+		// sandbox on these capabilities. Keep them in the bounding set
+		// only: run as worker and prevent privilege gains across exec.
+		"--cap-drop", "ALL", "--cap-add", "SYS_ADMIN", "--cap-add", "SYS_CHROOT",
+		"--user", "10001:10001", "--entrypoint", "/usr/bin/setpriv",
 	}
 	if w.apiKey != "" {
-		args = append(args, "--env", "WEBRIDGE_API_KEY", "--publish", "127.0.0.1::"+images[0].imagePort())
+		args = append(args, "--env", "WEBRIDGE_API_KEY", "--publish", "127.0.0.1::"+port)
 	}
-	// WSLC displays the image reference passed to run in its container list.
-	cmd := exec.CommandContext(ctx, "wslc.exe", append(args, workerImage)...)
-	// Only the launch subprocess needs the key. Keep it out of command arguments.
-	cmd.Env = append(cmd.Environ(), "WEBRIDGE_API_KEY="+w.apiKey)
-	return cmd.Run()
+	// Overriding the entrypoint clears CMD. Forward both verbatim so the
+	// same startup sequence also works with existing local images.
+	args = append(args, workerImage, "--no-new-privs", "--")
+	args = append(args, image.Config.Entrypoint...)
+	return append(args, image.Config.Cmd...), nil
 }
 
 func (w *wslc) Stop(ctx context.Context, spec Spec) error {

@@ -2,10 +2,37 @@ package container
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestWSLCAppExSandbox(t *testing.T) {
+	image := containerInfo{ID: "test"}
+	image.Config.Labels = map[string]string{"webridge.worker.port": "23100"}
+	w := wslc{apiKey: "private-key"}
+	spec := Spec{InstanceID: "a"}
+	_, err := w.runArgs(spec, image)
+	require.ErrorIs(t, err, ErrImageUnavailable)
+
+	image.Config.Cmd = []string{"sh", "-ec", `exec xvfb-run -f "$XAUTHORITY" worker`}
+	for _, entrypoint := range [][]string{nil, {"tini", "-g", "--"}} {
+		image.Config.Entrypoint = entrypoint
+		args, err := w.runArgs(spec, image)
+		require.NoError(t, err)
+		require.NotContains(t, args, w.apiKey)
+		require.NotContains(t, args, "--no-sandbox")
+		start := slices.Index(args, "--cap-drop")
+		require.GreaterOrEqual(t, start, 0)
+		require.Equal(t, slices.Concat([]string{
+			"--cap-drop", "ALL", "--cap-add", "SYS_ADMIN", "--cap-add", "SYS_CHROOT",
+			"--user", "10001:10001", "--entrypoint", "/usr/bin/setpriv",
+			"--env", "WEBRIDGE_API_KEY", "--publish", "127.0.0.1::23100",
+			workerImage, "--no-new-privs", "--",
+		}, entrypoint, image.Config.Cmd), args[start:])
+	}
+}
 
 func TestParseInspect(t *testing.T) {
 	spec := Spec{InstanceID: "a"}
