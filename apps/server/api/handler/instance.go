@@ -1,0 +1,75 @@
+package handler
+
+import (
+	"encoding/json"
+	"io"
+	"mime"
+	"net/http"
+
+	"webridge/apps/server/api/httpbase"
+	"webridge/apps/server/common/types"
+	"webridge/apps/server/component"
+)
+
+type InstanceHandler struct {
+	instances *component.InstanceComponent
+	mode      string
+}
+
+func NewInstanceHandler(instances *component.InstanceComponent, mode string) *InstanceHandler {
+	return &InstanceHandler{instances, mode}
+}
+
+func writeRequest(w http.ResponseWriter, r *http.Request, body any) (string, bool) {
+	key := r.Header.Get("Idempotency-Key")
+	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if len(key) < 16 || len(key) > 200 || len(r.Header.Values("Idempotency-Key")) != 1 ||
+		r.URL.RawQuery != "" || media != "application/json" || dec.Decode(&body) != nil || body == nil || dec.Decode(new(any)) != io.EOF {
+		httpbase.Respond(w, 0, nil, types.ErrInvalid)
+		return "", false
+	}
+	return key, true
+}
+
+func (h *InstanceHandler) List(w http.ResponseWriter, r *http.Request) {
+	items, err := h.instances.List(r.Context())
+	httpbase.Respond(w, http.StatusOK, map[string]any{"runtime": h.mode, "items": items}, err)
+}
+
+func (h *InstanceHandler) Get(w http.ResponseWriter, r *http.Request) {
+	i, err := h.instances.Get(r.Context(), r.PathValue("id"))
+	httpbase.Respond(w, http.StatusOK, i, err)
+}
+
+func (h *InstanceHandler) Create(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	key, ok := writeRequest(w, r, &req)
+	if !ok {
+		return
+	}
+	i, err := h.instances.Create(r.Context(), key, req.Name)
+	httpbase.Respond(w, http.StatusCreated, i, err)
+}
+
+func (h *InstanceHandler) Submit(kind string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key, ok := writeRequest(w, r, &struct{}{})
+		if !ok {
+			return
+		}
+		op, err := h.instances.Submit(r.Context(), r.PathValue("id"), kind, key)
+		if err == nil {
+			w.Header().Set("Location", "/v1/operations/"+op.ID)
+		}
+		httpbase.Respond(w, http.StatusAccepted, op, err)
+	}
+}
+
+func (h *InstanceHandler) Operation(w http.ResponseWriter, r *http.Request) {
+	op, err := h.instances.Operation(r.Context(), r.PathValue("id"))
+	httpbase.Respond(w, http.StatusOK, op, err)
+}

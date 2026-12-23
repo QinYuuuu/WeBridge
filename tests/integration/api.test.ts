@@ -3,33 +3,18 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { serverFor } from '../../apps/server/src/http.ts'
+import { serverFor } from '../fixtures/session/http.ts'
 import { sessionRoutes } from './session-routes.ts'
-import { Service } from '../../apps/server/src/service.ts'
+import { Service } from '../fixtures/session/service.ts'
 import { apps, fixture, id, localUser, sha, type Identity } from '@webridge/core'
-import { validate, routes } from '../../apps/server/src/schema.ts'
-import { ChallengeCache } from '../../apps/server/src/challenge.ts'
-import {
-  readWeChatConfig,
-  type launchWeChat,
-  type readWeChatWindow,
-  type loginSavedAccount,
-  type wechatPreview,
-} from '../../apps/server/src/wechat.ts'
+import { validate, routes } from '../../scripts/schema.ts'
+import { ChallengeCache } from '../fixtures/session/challenge.ts'
 
 const gen = { session_generation: 1 }
-async function start(
-  t: TestContext,
-  delay = 4,
-  path = ':memory:',
-  launch?: typeof launchWeChat,
-  inspectWindow?: typeof readWeChatWindow,
-  directLogin?: typeof loginSavedAccount,
-  preview?: typeof wechatPreview,
-) {
+async function start(t: TestContext, delay = 4, path = ':memory:') {
   const service = new Service(path, delay)
   const auth = new Map<string, Identity>([
     ['ok', localUser],
@@ -39,7 +24,7 @@ async function start(
     ['expired', { ...localUser, expires: 1 }],
   ])
   const server = createServer(
-    serverFor(launch, inspectWindow, sessionRoutes(service), directLogin, preview, (authorization) =>
+    serverFor(sessionRoutes(service), (authorization) =>
       auth.get(authorization.match(/^Bearer (\S+)$/)?.[1] ?? ''),
     ),
   ).listen(0, '127.0.0.1')
@@ -68,15 +53,6 @@ async function start(
       },
       body: JSON.stringify(body),
     })
-  }
-  async function browserSession() {
-    const context = await request('/local/context', undefined, undefined, '', {
-      'Sec-Fetch-Site': 'same-origin',
-    })
-    assert.equal(context.status, 200)
-    const cookie = context.headers.get('set-cookie')!.split(';')[0]
-    const { csrf } = (await context.json()) as { csrf: string }
-    return { cookie, 'X-CSRF-Token': csrf }
   }
   async function call(path: string, body?: object, status = 200, key?: string, token?: string) {
     const r = await request(path, body, key, token)
@@ -135,194 +111,8 @@ async function start(
     }
     return { action, b, items }
   }
-  return { service, request, browserSession, call, root, mock, s, challenge, finish, login, bind, key, run }
+  return { service, request, call, root, mock, s, challenge, finish, login, bind, key, run }
 }
-test('WeChat reloads the Windows section and rejects missing or invalid Windows paths', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'webridge-config-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const file = join(dir, 'config.toml')
-  const read = () => readWeChatConfig(file, 'win32')
-  const configure = (path: string) => writeFileSync(file, "[wechat.windows]\npath = '" + path + "'\n")
-  assert.throws(read, { code: 'CONFIG_UNREADABLE' })
-  for (const toml of ['[wechat', '', '[wechat.windows]\npath = 1', "[wechat]\npath = 'C:\\Weixin.exe'"]) {
-    writeFileSync(file, toml)
-    assert.throws(read, { code: 'CONFIG_INVALID' })
-  }
-  for (const path of [
-    '',
-    'Weixin.exe',
-    '\\\\server\\share\\WeChat.exe',
-    'C:\\other.exe',
-    'C:\\Weixin.exe -x',
-  ]) {
-    configure(path)
-    assert.throws(read, { code: 'CONFIG_INVALID' })
-  }
-  for (const path of ['D:\\应用程序\\Weixin\\Weixin.exe', 'C:\\Program Files\\Tencent\\WeChat\\WeChat.exe']) {
-    configure(path)
-    assert.deepEqual(read(), { platform: 'windows', path })
-  }
-})
-test('one TOML file supports both platforms and validates only the selected section', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'webridge-platform-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const file = join(dir, 'config.toml')
-  const windows = "[wechat.windows]\npath = 'C:\\Weixin.exe'\n"
-  const linux = "[wechat.linux]\npath = '/opt/wechat/wechat'\n"
-  for (const display of [undefined, 'auto', 'desktop', 'xvfb']) {
-    writeFileSync(file, windows + linux + (display ? "display = '" + display + "'" : ''))
-    assert.deepEqual(readWeChatConfig(file, 'linux'), {
-      platform: 'linux',
-      path: '/opt/wechat/wechat',
-      display: display ?? 'auto',
-    })
-    if (process.platform === 'linux' || process.platform === 'win32')
-      assert.deepEqual(readWeChatConfig(file), readWeChatConfig(file, process.platform))
-  }
-  for (const settings of ['', "[wechat.linux]\npath = 'wechat'", linux + "display = 'offscreen'"]) {
-    writeFileSync(file, windows + settings)
-    assert.throws(() => readWeChatConfig(file, 'linux'), { code: 'CONFIG_INVALID' })
-    assert.deepEqual(readWeChatConfig(file, 'win32'), { platform: 'windows', path: 'C:\\Weixin.exe' })
-  }
-  writeFileSync(file, linux)
-  assert.equal(readWeChatConfig(file, 'linux').platform, 'linux')
-  assert.throws(() => readWeChatConfig(file, 'win32'), { code: 'CONFIG_INVALID' })
-  assert.throws(() => readWeChatConfig(file, 'darwin'), { code: 'UNSUPPORTED_PLATFORM' })
-})
-test('the console creates a session on same-origin page load and reuses it on refresh', async (t) => {
-  const { request, browserSession } = await start(t)
-  const context = (headers: Record<string, string>) =>
-    request('/local/context', undefined, undefined, '', headers)
-  assert.equal((await context({})).status, 403)
-  for (const site of ['none', 'cross-site', 'same-site'])
-    assert.equal((await context({ 'Sec-Fetch-Site': site })).status, 403)
-  const headers = await browserSession()
-  const res = await context({ cookie: headers.cookie, 'Sec-Fetch-Site': 'same-origin' })
-  assert.equal(res.headers.get('set-cookie'), null)
-  assert.deepEqual(await res.json(), { csrf: headers['X-CSRF-Token'] })
-  assert.equal((await request('/local/connect', {}, undefined, '', headers)).status, 404)
-  assert.equal((await browserSession()).cookie === headers.cookie, false)
-})
-test('desktop launch requires the console, rejects arguments, and merges concurrent clicks', async (t) => {
-  let calls = 0
-  const { request, browserSession } = await start(t, 4, ':memory:', async () => {
-    calls++
-    await wait(50)
-    return calls === 1 ? 'started' : 'already_running'
-  })
-  const url = '/local/wechat/launch'
-  assert.equal((await request(url, {}, undefined, '')).status, 401)
-  assert.equal((await request(url, {})).status, 403)
-  const headers = await browserSession()
-  const { cookie } = headers
-  assert.equal((await request(url, {}, undefined, '', { cookie })).status, 403)
-  assert.equal(
-    (await request(url, {}, undefined, '', { ...headers, Origin: 'https://example.org' })).status,
-    403,
-  )
-  assert.equal((await request(url, { path: 'other.exe' }, undefined, '', headers)).status, 400)
-  assert.equal((await request(url + '?args=x', {}, undefined, '', headers)).status, 400)
-  assert.equal((await request(url, {}, 'bad', '', headers)).status, 400)
-  assert.equal(calls, 0)
-  const click = async (key = id('key')) => (await request(url, {}, key, '', headers)).json()
-  const key = id('key')
-  const started = { status: 'started' }
-  assert.deepEqual(await Promise.all([click(key), click()]), [started, started])
-  assert.deepEqual(await click(key), started)
-  assert.equal(calls, 1)
-  assert.deepEqual(await click(), { status: 'already_running' })
-})
-test('saved account login is an explicit console action with independent idempotency', async (t) => {
-  let calls = 0
-  const { request, browserSession } = await start(
-    t,
-    4,
-    ':memory:',
-    async () => 'already_running',
-    async () => 'ACCOUNT_PICKER',
-    async () => {
-      calls++
-      await wait(50)
-      return 'login_requested'
-    },
-  )
-  const url = '/local/wechat/login'
-  assert.equal((await request(url, {}, undefined, '')).status, 401)
-  assert.equal((await request(url, {})).status, 403)
-  assert.equal((await request(url, {}, undefined, 'agent')).status, 403)
-  const headers = await browserSession()
-  const { cookie } = headers
-  const key = id('key')
-  assert.equal((await request(url, {}, key, '', { cookie })).status, 403)
-  assert.equal((await request(url, {}, 'bad', '', headers)).status, 400)
-  assert.equal((await request(url, { pid: 1 }, key, '', headers)).status, 400)
-  assert.equal((await request(url + '?name=login', {}, key, '', headers)).status, 400)
-  assert.equal((await request('/local/wechat/launch', {}, key, '', headers)).status, 200)
-  assert.equal((await request('/local/wechat/login-state', undefined, undefined, '', headers)).status, 200)
-  assert.equal(calls, 0)
-  const click = async (idempotencyKey: string) => (await request(url, {}, idempotencyKey, '', headers)).json()
-  const requested = { status: 'login_requested' }
-  assert.deepEqual(await Promise.all([click(key), click(id('key'))]), [requested, requested])
-  assert.deepEqual(await click(key), requested)
-  assert.equal(calls, 1)
-})
-test('process preview accepts only a reference issued to this browser for this process lifetime', async (t) => {
-  const client = { pid: 300, created: '1234' }
-  let frames = 0
-  const { request, browserSession } = await start(t, 4, ':memory:', undefined, undefined, undefined, {
-    list: async () => [client],
-    frame: async (target) => {
-      assert.deepEqual(target, client)
-      return ++frames === 1 ? Buffer.from('synthetic') : 'EXITED'
-    },
-  })
-  const list = '/local/wechat/processes'
-  const frame = '/local/wechat/preview/frame'
-  assert.equal((await request(list)).status, 403)
-  assert.equal((await request(frame, {}, undefined, 'agent')).status, 403)
-  const headers = await browserSession()
-  const res = await request(list, undefined, undefined, '', headers)
-  const { processes } = (await res.json()) as { processes: { pid: number; ref: string }[] }
-  const { ref } = processes[0]
-  assert.deepEqual(processes, [{ pid: 300, ref }])
-  assert.match(ref, /^[a-f0-9]{32}$/)
-  const fetchFrame = (body: object, h: Record<string, string> = headers) =>
-    request(frame, body, undefined, '', h)
-  assert.equal((await fetchFrame({ ref }, { cookie: headers.cookie })).status, 403)
-  assert.equal((await fetchFrame({ ref }, await browserSession())).status, 404)
-  assert.equal((await fetchFrame({ pid: 300, ref })).status, 400)
-  assert.equal(frames, 0)
-  const picture = await fetchFrame({ ref })
-  assert.equal(picture.headers.get('cache-control'), 'no-store')
-  assert.equal(picture.headers.get('content-type'), 'image/png')
-  assert.equal(await picture.text(), 'synthetic')
-  assert.deepEqual(await (await fetchFrame({ ref })).json(), { state: 'EXITED' })
-  assert.equal((await fetchFrame({ ref })).status, 404)
-  assert.equal(frames, 2)
-})
-test('desktop login checks are console-only and cannot authenticate a mock session', async (t) => {
-  let calls = 0
-  const { request, browserSession, call, root, s } = await start(t, 4, ':memory:', undefined, async () => {
-    calls++
-    await wait(50)
-    return 'MAIN_WINDOW'
-  })
-  const url = '/local/wechat/login-state'
-  await call(url, undefined, 401, undefined, '')
-  await call(url, undefined, 403)
-  await call(url, undefined, 403, undefined, 'agent')
-  const { cookie } = await browserSession()
-  const get = (path = url) => request(path, undefined, undefined, '', { cookie })
-  assert.equal((await get(url + '?pid=123')).status, 400)
-  assert.equal(calls, 0)
-  const responses = await Promise.all([get(), get()])
-  assert.equal(calls, 1)
-  for (const res of responses) {
-    assert.equal(res.headers.get('cache-control'), 'no-store')
-    assert.deepEqual(await res.json(), { state: 'MAIN_WINDOW' })
-  }
-  assert.deepEqual(await call(root), s)
-})
 test('OpenAPI routes, ownership, input validation and scoped idempotency', async (t) => {
   const { call, s, key, root } = await start(t)
   assert.equal(routes.filter((r) => !r.kind.startsWith('mock')).length, 20)
@@ -519,17 +309,12 @@ test('T18–19 SSE ordering, stale cursor, authorization, disconnect on revoke',
     assert.equal(e.sequence, i + 2)
   })
 })
-test('cookie CSRF and restart never replay a pending operation', async (t) => {
+test('restart never replay a pending operation', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'webridge-'))
   const path = join(dir, 'test.sqlite')
   try {
-    const { request, root, service, s, browserSession } = await start(t, 500, path)
-    const { cookie, 'X-CSRF-Token': csrf } = await browserSession()
-    const url = root + '/login/attempts'
-    assert.equal((await request(url, gen, undefined, '', { cookie })).status, 403)
-    const op = (await (
-      await request(url, gen, undefined, '', { cookie, 'X-CSRF-Token': csrf })
-    ).json()) as any
+    const { call, root, service, s } = await start(t, 500, path)
+    const op = await call(root + '/login/attempts', gen, 202)
     service.shutdown()
     const next = new Service(path)
     assert.equal(next.db.session(s.session_id).snapshot.lifecycle, 'CLOSED')
