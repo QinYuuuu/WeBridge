@@ -22,7 +22,7 @@
             /></svg
           >WeBridge
         </div>
-        <span id="online">未连接</span>
+        <span id="online">正在连接</span>
       </div>
     </header>
     <main class="wrap">
@@ -31,12 +31,7 @@
           <div class="eyebrow">WINDOWS &nbsp; / &nbsp; 本机微信</div>
           <h1>微信登录</h1>
           <p>使用这台电脑上已保存的微信账号直接登录，或用手机微信扫码登录。</p>
-          <form id="connect">
-            <label for="key">本机连接密钥</label>
-            <input id="key" type="password" autocomplete="off" placeholder="输入本机连接密钥" required />
-            <p class="hint">可在项目目录的 <code id="key-path"></code> 中找到。</p>
-            <button type="submit" class="primary" disabled>连接本机</button>
-          </form>
+          <button id="retry" type="button" hidden>重新连接</button>
           <div id="actions" hidden>
             <p id="launch-status" role="status"></p>
             <button id="direct" type="button" class="primary" hidden>直接登录</button>
@@ -81,8 +76,8 @@
                 <path d="M171 102l8 8 15-18" stroke="#23b38a" stroke-width="4" stroke-linecap="round" />
               </g>
             </svg>
-            <h2 id="step">连接本机</h2>
-            <p id="hint">连接后可选择微信进程持续预览。</p>
+            <h2 id="step">正在连接</h2>
+            <p id="hint">正在检查本机微信服务。</p>
           </div>
           <video
             id="window"

@@ -39,7 +39,9 @@ async function start(
     ['expired', { ...localUser, expires: 1 }],
   ])
   const server = createServer(
-    serverFor(auth, launch, inspectWindow, sessionRoutes(service), directLogin, preview),
+    serverFor(launch, inspectWindow, sessionRoutes(service), directLogin, preview, (authorization) =>
+      auth.get(authorization.match(/^Bearer (\S+)$/)?.[1] ?? ''),
+    ),
   ).listen(0, '127.0.0.1')
   await once(server, 'listening')
   const addr = server.address()
@@ -66,6 +68,15 @@ async function start(
       },
       body: JSON.stringify(body),
     })
+  }
+  async function browserSession() {
+    const context = await request('/local/context', undefined, undefined, '', {
+      'Sec-Fetch-Site': 'same-origin',
+    })
+    assert.equal(context.status, 200)
+    const cookie = context.headers.get('set-cookie')!.split(';')[0]
+    const { csrf } = (await context.json()) as { csrf: string }
+    return { cookie, 'X-CSRF-Token': csrf }
   }
   async function call(path: string, body?: object, status = 200, key?: string, token?: string) {
     const r = await request(path, body, key, token)
@@ -124,7 +135,7 @@ async function start(
     }
     return { action, b, items }
   }
-  return { service, request, call, root, mock, s, challenge, finish, login, bind, key, run }
+  return { service, request, browserSession, call, root, mock, s, challenge, finish, login, bind, key, run }
 }
 test('WeChat reloads the Windows section and rejects missing or invalid Windows paths', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'webridge-config-'))
@@ -178,9 +189,23 @@ test('one TOML file supports both platforms and validates only the selected sect
   assert.throws(() => readWeChatConfig(file, 'win32'), { code: 'CONFIG_INVALID' })
   assert.throws(() => readWeChatConfig(file, 'darwin'), { code: 'UNSUPPORTED_PLATFORM' })
 })
+test('the console creates a session on same-origin page load and reuses it on refresh', async (t) => {
+  const { request, browserSession } = await start(t)
+  const context = (headers: Record<string, string>) =>
+    request('/local/context', undefined, undefined, '', headers)
+  assert.equal((await context({})).status, 403)
+  for (const site of ['none', 'cross-site', 'same-site'])
+    assert.equal((await context({ 'Sec-Fetch-Site': site })).status, 403)
+  const headers = await browserSession()
+  const res = await context({ cookie: headers.cookie, 'Sec-Fetch-Site': 'same-origin' })
+  assert.equal(res.headers.get('set-cookie'), null)
+  assert.deepEqual(await res.json(), { csrf: headers['X-CSRF-Token'] })
+  assert.equal((await request('/local/connect', {}, undefined, '', headers)).status, 404)
+  assert.equal((await browserSession()).cookie === headers.cookie, false)
+})
 test('desktop launch requires the console, rejects arguments, and merges concurrent clicks', async (t) => {
   let calls = 0
-  const { request } = await start(t, 4, ':memory:', async () => {
+  const { request, browserSession } = await start(t, 4, ':memory:', async () => {
     calls++
     await wait(50)
     return calls === 1 ? 'started' : 'already_running'
@@ -188,11 +213,8 @@ test('desktop launch requires the console, rejects arguments, and merges concurr
   const url = '/local/wechat/launch'
   assert.equal((await request(url, {}, undefined, '')).status, 401)
   assert.equal((await request(url, {})).status, 403)
-  assert.equal((await request('/local/connect', {}, undefined, 'agent')).status, 403)
-  const cookie = (await request('/local/connect', {})).headers.get('set-cookie')!.split(';')[0]
-  const context = await request('/local/context', undefined, undefined, '', { cookie })
-  const { csrf } = (await context.json()) as { csrf: string }
-  const headers = { cookie, 'X-CSRF-Token': csrf }
+  const headers = await browserSession()
+  const { cookie } = headers
   assert.equal((await request(url, {}, undefined, '', { cookie })).status, 403)
   assert.equal(
     (await request(url, {}, undefined, '', { ...headers, Origin: 'https://example.org' })).status,
@@ -212,7 +234,7 @@ test('desktop launch requires the console, rejects arguments, and merges concurr
 })
 test('saved account login is an explicit console action with independent idempotency', async (t) => {
   let calls = 0
-  const { request } = await start(
+  const { request, browserSession } = await start(
     t,
     4,
     ':memory:',
@@ -228,10 +250,8 @@ test('saved account login is an explicit console action with independent idempot
   assert.equal((await request(url, {}, undefined, '')).status, 401)
   assert.equal((await request(url, {})).status, 403)
   assert.equal((await request(url, {}, undefined, 'agent')).status, 403)
-  const cookie = (await request('/local/connect', {})).headers.get('set-cookie')!.split(';')[0]
-  const context = await request('/local/context', undefined, undefined, '', { cookie })
-  const { csrf } = (await context.json()) as { csrf: string }
-  const headers = { cookie, 'X-CSRF-Token': csrf }
+  const headers = await browserSession()
+  const { cookie } = headers
   const key = id('key')
   assert.equal((await request(url, {}, key, '', { cookie })).status, 403)
   assert.equal((await request(url, {}, 'bad', '', headers)).status, 400)
@@ -249,7 +269,7 @@ test('saved account login is an explicit console action with independent idempot
 test('process preview accepts only a reference issued to this browser for this process lifetime', async (t) => {
   const client = { pid: 300, created: '1234' }
   let frames = 0
-  const { request } = await start(t, 4, ':memory:', undefined, undefined, undefined, {
+  const { request, browserSession } = await start(t, 4, ':memory:', undefined, undefined, undefined, {
     list: async () => [client],
     frame: async (target) => {
       assert.deepEqual(target, client)
@@ -258,14 +278,9 @@ test('process preview accepts only a reference issued to this browser for this p
   })
   const list = '/local/wechat/processes'
   const frame = '/local/wechat/preview/frame'
-  const connect = async () => {
-    const cookie = (await request('/local/connect', {})).headers.get('set-cookie')!.split(';')[0]
-    const context = await request('/local/context', undefined, undefined, '', { cookie })
-    return { cookie, 'X-CSRF-Token': ((await context.json()) as { csrf: string }).csrf }
-  }
   assert.equal((await request(list)).status, 403)
   assert.equal((await request(frame, {}, undefined, 'agent')).status, 403)
-  const headers = await connect()
+  const headers = await browserSession()
   const res = await request(list, undefined, undefined, '', headers)
   const { processes } = (await res.json()) as { processes: { pid: number; ref: string }[] }
   const { ref } = processes[0]
@@ -274,7 +289,7 @@ test('process preview accepts only a reference issued to this browser for this p
   const fetchFrame = (body: object, h: Record<string, string> = headers) =>
     request(frame, body, undefined, '', h)
   assert.equal((await fetchFrame({ ref }, { cookie: headers.cookie })).status, 403)
-  assert.equal((await fetchFrame({ ref }, await connect())).status, 404)
+  assert.equal((await fetchFrame({ ref }, await browserSession())).status, 404)
   assert.equal((await fetchFrame({ pid: 300, ref })).status, 400)
   assert.equal(frames, 0)
   const picture = await fetchFrame({ ref })
@@ -287,7 +302,7 @@ test('process preview accepts only a reference issued to this browser for this p
 })
 test('desktop login checks are console-only and cannot authenticate a mock session', async (t) => {
   let calls = 0
-  const { request, call, root, s } = await start(t, 4, ':memory:', undefined, async () => {
+  const { request, browserSession, call, root, s } = await start(t, 4, ':memory:', undefined, async () => {
     calls++
     await wait(50)
     return 'MAIN_WINDOW'
@@ -296,7 +311,7 @@ test('desktop login checks are console-only and cannot authenticate a mock sessi
   await call(url, undefined, 401, undefined, '')
   await call(url, undefined, 403)
   await call(url, undefined, 403, undefined, 'agent')
-  const cookie = (await request('/local/connect', {})).headers.get('set-cookie')!.split(';')[0]
+  const { cookie } = await browserSession()
   const get = (path = url) => request(path, undefined, undefined, '', { cookie })
   assert.equal((await get(url + '?pid=123')).status, 400)
   assert.equal(calls, 0)
@@ -508,11 +523,8 @@ test('cookie CSRF and restart never replay a pending operation', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'webridge-'))
   const path = join(dir, 'test.sqlite')
   try {
-    const { request, root, service, s } = await start(t, 500, path)
-    const cookie = (await request('/local/connect', {})).headers.get('set-cookie')!.split(';')[0]
-    const { csrf } = (await (
-      await request('/local/context', undefined, undefined, '', { cookie })
-    ).json()) as any
+    const { request, root, service, s, browserSession } = await start(t, 500, path)
+    const { cookie, 'X-CSRF-Token': csrf } = await browserSession()
     const url = root + '/login/attempts'
     assert.equal((await request(url, gen, undefined, '', { cookie })).status, 403)
     const op = (await (

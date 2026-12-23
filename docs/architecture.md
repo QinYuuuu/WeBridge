@@ -1,822 +1,272 @@
-# WeChat process bridge and WMPF automation with MCP
+# WeBridge 平台架构
 
-Version 0.1 · December 22, 2026  
-Portable architecture and draft interfaces for authorized WeChat accounts, Mini Program test environments, and agent platforms.
+**目标架构草案 v0.2 · 2026-12-23**　当前可运行版本仍是 [Windows 本机原型](../README.zh-CN.md)。本页确定下一阶段的设计与验收顺序，文中的平台接口、目录和容器均为规划。
 
-**Implementation status.** The [local demo](../README.md) implements the L0 mock workflow. The real-client design below remains unimplemented and untested. The descriptions of third-party capabilities come from upstream documentation and source code.
+WeBridge 用一个控制中心管理多个微信实例。**每个运行中的实例独占一个 Linux 容器、一套虚拟显示和一个持久化数据卷。** 用户在 Web 里选择实例，浏览器所在的电脑无需安装微信。首个里程碑是从浏览器登录容器中的微信，停止后用原数据卷重建容器，并能判断是否需要再次确认登录。
 
-## 1. Overview
+## 1. 当前能力与目标
 
-Users create a session, view a login QR code, confirm an account, and approve tasks in a web console. An independent automation service uses a local process bridge to read structured state from the WeChat client and perform supported actions. WMPFDebugger connects to the Mini Program runtime. Web and Model Context Protocol (MCP) clients access the same controlled operations through a shared application service.
-
-The web console presents task-specific controls. It never streams the desktop through VNC, noVNC, or another remote desktop service. Execution avoids screenshot cropping, OCR, and coordinate-based clicks. A worker may still need a display server to run the client locally. [R06]
-
-Process bridging requires explicit consent from both the device owner and the account user. A worker uses a verified client adapter to read state, invoke supported functions, and receive events. Web pages have no process privileges and cannot inject code into WeChat. Covert injection and bypasses of identity checks, payment confirmation, or security controls are outside the design.
-
-| Component | Responsibility |
-| --- | --- |
-| Login QR code | Must originate from the bound WeChat instance's actual login session. Official Account web login codes and platform-generated credentials cannot substitute for it. |
-| WeChat main process | Provides account details, login state, and verified Mini Program launch support. |
-| WMPF debugger | Discovers, binds, and debugs Mini Program targets. WeChat handles login separately. |
-| Web console | Handles interaction and approvals without direct access to hooks, the Chrome DevTools Protocol (CDP), or local processes. |
-| MCP | Exposes tools to agents through the same service and authorization rules as the web console. |
-| Automation scope | Covers only environments and actions that pass compatibility tests. Support varies by version and Mini Program. Indefinite unattended operation is outside this scope. |
-
-End-to-end acceptance requires the system to open a specified Mini Program after the user scans and confirms, verify the target, run approved test steps, collect evidence within scope, and finish the task. Closing the browser must leave authorized background tasks running. Explicit revocation must block further actions.
-
-## 2. How to use this design
-
-This design stands alone. A host project may already have an identity system, task queue, MCP server, or container scheduler. Reuse or replace those components while preserving session isolation, capability checks, authorization immediately before execution, target binding, and handling of uncertain outcomes.
-
-| File | Purpose |
-| --- | --- |
-| [architecture.md](architecture.md) | Architecture, workflows, security boundaries, implementation phases, and acceptance criteria |
-| [openapi.yaml](../packages/contracts/openapi.yaml) | Proposed application HTTP API, independent of upstream APIs |
-| [@webridge/contracts](../packages/contracts/src/index.ts) | Dependency-free core types and adapter interfaces, without hook implementations |
-| [compatibility.example.json](../configs/profiles/compatibility.example.json) | Unverified example with production execution disabled |
-| [README.md](../README.md) | Instructions for the local mock implementation |
-| [docs/design-package.md](design-package.md) | Reading order and constraints for integrating the design into another project |
-
-The APIs, tool names, models, and defaults are design proposals. Third-party projects listed here are replaceable adapter candidates. Example identifiers are placeholders and cannot be used as accounts, tokens, AppIDs, or image locations.
-
-## 3. Scope
-
-### 3.1 Requirements
-
-Support worker registration and authorization, binding to a specific WeChat instance, publication of real login QR codes, login state queries, account confirmation, session revocation, capability queries, and operation auditing.
-
-An environment claiming end-to-end automation must also launch a specified Mini Program, bind the exact target, run controlled tasks, and verify results. An adapter that lacks launch support can still provide a login bridge.
-
-Web and MCP clients must share the application service, authorization checks, login state, and target selection. Neither entry point may bypass authorization or connect independently to a default debugging target.
-
-### 3.2 Out of scope for the first release
-
-The first release excludes general-purpose WeChat bots, Moments interactions, contact synchronization, chat database exports, payments, transfers, CAPTCHA solving, bulk account login, arbitrary JavaScript execution, and raw CDP forwarding.
-
-The control plane can run in a container while workers run on a verified native operating system. Packaging everything in one Docker container is optional. A fully containerized worker requires separate compatibility tests.
-
-Mini Programs may expose only part of the browser DOM, and WMPF may support only a subset of Chrome's CDP features. Probe and test each capability against the bridge's documented limitations. [R10]
-
-### 3.3 Automation levels
-
-| Level | Required capabilities | Supported product claim |
+| 范围 | 当前仓库 | 下一阶段 |
 | --- | --- | --- |
-| L0 | Working mock adapter, interfaces, and state machine | Simulation |
-| L1 | Real QR retrieval, login detection, and account confirmation | Web login bridge |
-| L2 | Exact binding and limited actions on an already open Mini Program | Mini Program runtime automation |
-| L3 | Automatic launch from a signed-in WeChat client and task completion | End-to-end automation for a specified scenario |
+| 服务 | [Node.js 本机服务](../apps/server/src/main.ts) 监听 `127.0.0.1`，提供 [本机路由](../apps/server/src/http.ts) | 新增 Go 控制中心，统一处理鉴权、实例状态和调度 |
+| Web | [静态控制台](../apps/web/) 按本机 PID 选择预览目标 | 按 `instance_id` 展示和操作有权访问的实例 |
+| 执行环境 | [Windows 适配代码](../apps/server/src/platform/) 依赖交互式桌面。Linux 仅支持配置解析 | 每个容器运行独立 Worker、Xvfb 和原生 Linux 微信 |
+| 登录与预览 | 可直接登录已保存账号、扫码和持续预览。识别到主窗口无法核验具体账号 | 在容器内识别、采集窗口，验证首次登录、重启恢复和双实例隔离 |
+| 自动化 | [模拟会话路由](../tests/integration/session-routes.ts) 用于回归测试。默认服务未注册 `/v1` | 先验证 Linux 能力，随后接入受限任务和 MCP |
 
-Never advertise L2 as L3. Disclose every step that still requires manual interaction in the native client. Silent fallback to desktop control is prohibited.
+仓库尚未提供可运行的 Go 平台、Linux Worker 镜像或 Compose 部署。Windows 的实测结果只适用于对应客户端版本。[兼容性档案](../configs/profiles/compatibility.example.json) 仍未验证。
 
-## 4. Upstream implementation options
+## 2. 组件与部署
 
-The following findings come from the source and documentation review recorded in [section 26](#26-references-and-review-scope). Real-client testing remains outstanding.
-
-| Project | Candidate capabilities | Limitations | Source |
-| --- | --- | --- | --- |
-| `evi0s/WMPFDebugger` | Mini Program runtime debugging, plugins, and CDP access | Support depends on OS, architecture, and WMPF version | [R01] [R02] |
-| `jwping/wxbot` | Login QR URL callbacks, login checks, and process binding | Sidecar docs specify an older Windows client. Docker stability needs further testing. | [R05] |
-| `jwping/wxbot` Docker build | Wine, Xvfb, and the Windows client | Compatibility with WMPFDebugger remains unverified. | [R06] |
-| `hero0913/wxhook` | HTTP APIs for QR URLs, login state, and account information | Docs specify 32-bit WeChat 3.9.12.56 for Windows. First login needs verification. | [R07] |
-| `lich0821/WeChatFerry` | Python SDK wrappers for QR codes, login state, and RPC | The original repository is archived. Recheck client versions and login support. | [R08] [R09] |
-| `852764/wmpf-mcp` | MCP tools for WMPF CDP features | Docs assume Windows and include privileged raw execution interfaces. | [R10] |
-
-In the reviewed WeChatFerry code, `get_qrcode()` sends `FUNC_REFRESH_QRCODE`. Polling that method as an image getter would repeatedly refresh the login challenge. [R09]
-
-Upstream default branches can change. Record exact Git commits, client file hashes, WMPF versions, and adapter versions in the compatibility profile. A repository name or `latest` tag alone cannot identify the tested environment.
-
-Review licenses, README usage restrictions, and binary distribution terms before reuse. Public source availability alone does not establish unrestricted commercial rights.
-
-## 5. Architecture
-
-### 5.1 Logical components
-
-```text
-       Web console                         Agent / MCP client
-            |                                      |
-     Web BFF / HTTP API                       MCP gateway
-            +------------------+-------------------+
-                               |
-                      Application service
-        Sessions, grants, tasks, operations, events, audit
-                               |
-                       Worker controller
-         Registration, scheduling, leases, profiles, health
-                               |
-                          Worker agent
-        Local instances, command checks, locks, events
-              +----------------+----------------+
-              |                                 |
-    WeChat process adapter                 WMPF adapter
-   Login, account, launch            Discovery, binding, debugging
-              |                                 |
-      WeChat main process             Bound Mini Program runtime
+```mermaid
+flowchart TB
+    Web["Web 控制台"] -->|HTTPS| Platform
+    API["业务 API 客户端"] -->|HTTPS| Platform
+    Agent["AI Agent"] --> MCP["MCP 入口 · 后续"]
+    MCP -->|受限业务请求| Platform
+    subgraph Host["首期部署 · 一台 Linux 主机"]
+      Platform["Go 控制中心"] --> DB[("SQLite 实例元数据")]
+      Platform --> Scheduler["容器调度模块"]
+      Scheduler --> Engine["Docker Engine"]
+      Engine -->|创建与停止| A
+      Engine -->|创建与停止| B
+      subgraph A["实例 A · 容器"]
+        WA["Worker A"] --> XA["Xvfb A + Linux 微信 A"]
+      end
+      subgraph B["实例 B · 容器"]
+        WB["Worker B"] --> XB["Xvfb B + Linux 微信 B"]
+      end
+      WA <-->|私有通道| Platform
+      WB <-->|私有通道| Platform
+      XA --- VA[("Profile A 独立卷")]
+      XB --- VB[("Profile B 独立卷")]
+    end
 ```
 
-The backend for frontend (BFF) handles same-origin browser sessions, CSRF checks, cache controls, and response filtering. Small deployments can combine the BFF, HTTP API, MCP gateway, and application service in one application while keeping their responsibilities separate.
+**控制中心**持有实例所有权、期望状态、操作记录和当前 Worker 绑定。Web、REST 和 MCP 共享同一套业务逻辑与授权。MCP 只把已经验证且明确授权的业务操作提供给 Agent。首期关闭 MCP 也能完成创建、登录、预览和停止。
 
-The worker runs on the same device as WeChat or inside the same controlled environment. The two adapters can use different languages and process architectures. Each can communicate with the worker agent over local IPC from its own subprocess.
+**容器调度模块**只接受平台生成的实例规格，使用固定镜像、受管卷、私有网络和资源上限。仅调度端可访问 Docker 管理接口。浏览器和 Worker 均无权指定镜像、宿主机路径、任意命令或 Docker 参数。首期作为 Go 平台内部模块部署。
 
-### 5.2 Control and data planes
+**Worker**只负责本实例，管理显示会话、客户端进程、窗口识别和画面采集。Worker 主动连接平台，按实例凭据注册，报告心跳、运行代次和能力。平台通过这条通道发送命令，Worker 返回状态和按需请求的画面。PID、窗口句柄和显示号留在容器内部。
 
-The control plane carries session IDs, target references, capabilities, approvals, commands, and execution status. The data plane carries QR images and redacted evidence. Keep QR payloads out of ordinary event logs, MCP results, monitoring labels, and long-lived task records.
+**Web**负责用户确认、预览和操作反馈。页面关闭即结束当前页面的预览，微信是否继续运行由实例的期望状态决定。浏览器不直接连接 Worker、X11 或调试端口。
 
-Browsers and agents can reference only registered and verified workers, sessions, targets, and recipes. Reject arbitrary PIDs, memory addresses, DLL paths, script source, CDP WebSocket addresses, and callback URLs.
+## 3. 实例标识与数据归属
 
-### 5.3 Process boundaries
-
-Treat the WeChat client and third-party bridge code as high-risk components. Keep platform identity services, database administrator credentials, and tenant master keys outside their environment. Give workers only the short-lived, scoped credentials required by the current task.
-
-WMPF plugins inherit the debugger's local privileges. Limit plugins to forwarding target events and adapting controlled commands. Keep platform authentication services and database privileges outside plugins. [R02]
-
-## 6. Deployment modes
-
-### 6.1 Local worker
-
-WeChat runs on the user's computer. The user installs and explicitly pairs the worker agent. Prefer an outbound encrypted connection from the worker to the control plane. The browser communicates only with the platform server and needs no access to local hook ports.
-
-```text
-Browser → Platform control plane ← Local worker (outbound connection)
-                                         |
-                                  Local WeChat process
-```
-
-Pairing requires local confirmation. The control plane creates a short-lived, single-use pairing transaction. The worker displays the platform identity and requested permissions. Register the device public key only after local approval. Never reuse a pairing code as a long-term credential. Unpairing must invalidate subsequent commands.
-
-For offline operation, the local worker can serve the web console and API from one origin. A browser extension can also communicate with a native messaging host through Chrome's Native Messaging mechanism. [R11]
-
-Avoid direct access from remote HTTPS pages to arbitrary localhost services by default. Projects choosing this approach must test browser network restrictions and enforce Host, Origin, session authentication, and DNS rebinding protections. CORS alone cannot authenticate a caller.
-
-### 6.2 Hosted worker
-
-WeChat runs on a project-managed node. Tell the account owner that scanning the code signs WeChat into the hosted environment and obtain explicit consent for the task scope.
-
-Only one worker may hold a write lease on an active WeChat data directory. In the first release, allocate one account and one WeChat instance per worker slot. Keep profile directories, bridge ports, and default debugger targets separate across accounts.
-
-### 6.3 Docker
-
-The host project can containerize the control plane, database, and unprivileged application services using its existing practices. Verify each worker profile independently.
-
-| Profile | Intended use | Additional verification |
-| --- | --- | --- |
-| Native Windows worker | First candidate for real-client testing | Login bridge and WMPF compatibility in the same environment |
-| Native Linux worker | Candidate for Linux deployments | Linux main-process QR adapter and specific WMPF version |
-| Linux Docker with Wine | Experimental container | Windows bridge, WMPF attachment, graphics dependencies, and restart recovery |
-| Native Linux WeChat container | Separate container candidate | Main-process bridge support requires testing independently of WMPF support for Linux |
-
-This design supplies no ready-to-run image or Compose file. Base builds on an implemented worker and a verified compatibility profile.
-
-## 7. Core objects and identity binding
-
-### 7.1 Domain objects
-
-| Object | Responsibility |
+| 标识 | 生命周期与用途 |
 | --- | --- |
-| Worker | Registered device or execution slot with a device identity, boot generation, and capability profile |
-| Profile | Controlled reference to persistent WeChat client data. Callers cannot supply arbitrary paths. |
-| Session | Association between a platform user, worker, profile, and account |
-| LoginChallenge | QR code and short-lived state for one login attempt |
-| AccountBinding | Account observed through the adapter and confirmed by the user |
-| MiniappTarget | Verified reference to a Mini Program runtime |
-| TaskGrant | User-approved agent, targets, recipes, validity period, and budget |
-| Operation | Traceable request with idempotency state and a record of external effects |
-| Evidence | Redacted task evidence with auditable access |
-| CompatibilityProfile | Client, runtime, bridge, and OS versions with supporting test evidence |
+| `instance_id` | 平台生成的稳定业务标识。普通重启、容器重建时保持不变，每次访问都校验归属 |
+| `profile_ref` | 指向实例独占的数据卷。保留微信配置和客户端数据，同一时间只允许一个写入者 |
+| `worker_boot_id` | 每次 Worker 启动重新生成。替换绑定时废弃旧连接、待处理预览请求和旧目标 |
+| `session_generation` | 微信进程替换、账号变更或身份失去可信依据时递增。重新核对账号后才允许恢复账号相关任务 |
+| `operation_id` | 对应一次启动、停止或业务操作。客户端用幂等键查询同一次请求的结果 |
 
-Derive platform identity only from authenticated request context. Ignore claims of `tenant_id`, `user_id`, `agent_id`, or permissions supplied in a JSON body.
+控制中心数据库保存实例所有者、卷引用、期望状态、最近心跳和脱敏审计记录。微信自己的登录数据留在独占卷。二维码和预览帧只在授权请求的传输期间保留，不写入日志、事件流、审计库或 MCP 结果。
 
-### 7.2 Session binding and generations
+实例状态、微信登录状态和预览状态分别记录。例如容器已就绪时，微信仍可能等待手机确认，用户也可以在保持微信运行的同时关闭预览。
 
-Bind each session to `tenant_id`, `owner_user_id`, `worker_id`, `worker_boot_id`, `profile_ref`, and `session_generation`. Process binding also requires the PID, creation time, executable identity, and adapter instance ID. A restarted process can reuse a PID.
+## 4. 从创建到恢复
 
-Generate opaque account references on the server. Store raw account IDs only when necessary in controlled storage and redact references in logs. When a different account signs in, increment `session_generation`, revoke old grants, invalidate old targets, and require account confirmation again.
+1. **创建实例**。平台从登录身份确定所有者，分配 `instance_id` 和 `profile_ref`，初始期望状态为 `STOPPED`。创建操作不触发微信登录。
+2. **启动实例**。平台对实例加锁，取得卷的独占使用权，按镜像模板启动容器。Worker 确认私有显示可用、微信进程存活且能识别目标窗口后上报就绪。仅创建了容器时仍显示“启动中”。
+3. **登录与预览**。用户主动打开预览。首次登录时展示本实例的真实微信登录窗口，由用户扫码并在手机确认。已有账号时，只有 Worker 报告支持直接登录且用户明确点击，才请求微信继续登录。允许连续预览至主窗口，页面提前提示可能显示聊天内容。
+4. **重新绑定窗口**。登录切换窗口时暂停旧帧，只跟随当前客户端进程内可唯一识别的新窗口。无法确定归属时等待。进程或 Worker 更换后撤销旧预览授权，拒绝延迟到达的旧帧。
+5. **停止与重建**。停止实例会关闭预览、撤销运行绑定、退出客户端和虚拟显示，保留卷。确认旧容器不再写入后才能重挂原卷。微信可能要求重新扫码或确认，平台如实显示。退出微信账号、停止实例和删除数据分别授权。
+6. **异常恢复**。平台重启后按受管容器标签和数据库记录核对实际状态。Worker 心跳过期时暂停发令，确认旧实例已停止后再替换。对于结果未知的登录或写操作，先重新检查状态，不自动重复提交。
 
-### 7.3 Mini Program target binding
+## 5. 接口边界
 
-Record at least the session and its generation, worker boot generation, WMPF process identity, debugger instance, AppID, Mini Program connection ID, CDP target ID, and execution context generation.
+下表是首期拟议接口，尚未注册到当前服务。所有实例请求都校验用户身份与实例归属。写操作按调用主体、实例、动作和幂等键去重，同一键携带不同参数时拒绝执行。
 
-The WMPF plugin API allows `appId` to be absent. Reopening a Mini Program creates a new connection object, so an AppID alone cannot identify a stable runtime. Refuse AppID-scoped tasks when the AppID cannot be confirmed reliably. [R03]
-
-The adapter exposes an opaque `target_ref` to the application service. The server retains the full binding. Reconnection invalidates the previous reference and requires rediscovery, verification, and binding.
-
-The default WMPF CDP proxy path selects the most recently connected Mini Program. Explicit paths can select by AppID or internal ID. Production tasks must avoid the default path. [R04]
-
-AppID paths provide routing only. Authorization is separate, and runtime metadata offers no hardware-backed attestation. The trust model depends on a controlled worker and a verified adapter.
-
-## 8. Capability discovery and compatibility checks
-
-Each capability record includes a name, status, compatibility profile, verification time, test evidence IDs, constraints, and failure reason.
-
-Valid states are `verified`, `unverified`, `unsupported`, and `degraded`. Production execution requires `verified` status and compliance with the current task's constraints. An upstream README claim or the presence of a function alone is insufficient evidence.
-
-| Capability | Meaning |
+| 平台请求 | 责任 |
 | --- | --- |
-| `process.attach` | Bind to an authorized WeChat instance |
-| `login.qr.issue` | Start a real QR login attempt |
-| `login.qr.refresh` | Refresh the current login challenge |
-| `login.state.read` | Read login state from an identifiable source |
-| `account.read` | Read the signed-in account identifier |
-| `miniapp.open` | Open an approved AppID and entry point in the selected instance |
-| `miniapp.enumerate` | List runtime targets owned by this session |
-| `miniapp.bind` | Verify and bind a specific target |
-| `miniapp.inspect` | Run a reviewed inspection |
-| `miniapp.recipe.execute` | Execute a pinned recipe version |
-| `evidence.network.read` | Read authorized network evidence captured for this target |
-| `account.logout` | Request WeChat logout and verify the result |
+| `POST /v1/instances`、`GET /v1/instances` | 创建实例、列出当前用户可见的实例 |
+| `GET /v1/instances/{id}` | 分别返回实例状态、登录观察结果、能力和最近错误 |
+| `POST /v1/instances/{id}/start`、`POST /v1/instances/{id}/stop` | 提交期望状态变更，返回操作引用 |
+| `GET /v1/operations/{id}` | 查询操作结果，区分已接受、已完成、失败和结果未知 |
+| `POST /v1/instances/{id}/login` | 请求使用客户端已保存的账号登录，保留微信的手机确认 |
+| `POST /v1/instances/{id}/previews` | 为当前用户和当前运行代次创建有期限的只读预览 |
+| `GET /v1/instances/{id}/previews/{preview_id}/frame` | 逐帧校验预览归属与有效期，按需返回 PNG，设置 `Cache-Control: no-store` |
+| `DELETE /v1/instances/{id}/previews/{preview_id}` | 立即关闭预览。页面意外断开时由空闲超时回收 |
 
-Detect the architecture of the main process and the WMPF runtime independently. One process's bitness cannot establish the other's.
+当前 [Windows 本机接口](../README.zh-CN.md#本机接口) 保持 `/local/*`，页面自动建立仅限本机的浏览器会话。该方式只适合可信的单用户开发机，远程平台须独立验证用户和实例权限。原 [OpenAPI 草案](../packages/contracts/openapi.yaml) 描述早期会话模型，尚未覆盖上述实例管理接口。实现前先对齐契约和测试，保留已存在的操作查询语义。
 
-When a compatibility profile changes, disable capabilities that rely on the previous profile until the new version passes regression tests. Maintain an isolated test environment and a plan for retiring old versions. Never rely solely on disabling client security updates.
+## 6. 无头环境与功能边界
 
-## 9. State model
+Xvfb 在容器内提供虚拟 X11 显示。首期按以下顺序验证各项能力，分别记录结果。
 
-### 9.1 Independent state dimensions
+- **显示与预览**。证明在没有宿主桌面和物理显示器的情况下，微信能持续渲染，且用户只看到所选实例的微信窗口。切换浏览器标签页不应中断预览。
+- **登录**。分别验证扫码、手机确认、已保存账号和状态未知。出现主窗口只证明窗口存在。未核实账号时禁用依赖账号身份的操作。
+- **搜索框输入**。优先验证 Linux 客户端能否通过 AT-SPI 暴露唯一、可写、能回读的搜索控件。禁止依赖宿主机前台焦点、全局快捷键、剪贴板或固定屏幕坐标。控件无法验证时返回 `CAPABILITY_UNAVAILABLE`，禁止把文本发给当前焦点。
+- **小程序与 MCP**。WMPF 适配器按实例独立验证，使用运行代次和目标引用区分不同账号下相同 AppID 的小程序。调试能力不参与登录。MCP 只开放通过验收的受限操作，不能访问登录画面、原始调试通道或容器控制接口。
 
-Track lifecycle, login, binding, runtime, and control separately. A single `status` field would obscure which conditions hold.
+## 7. 开发顺序与验收
 
-| Dimension | Values |
+| 阶段 | 交付与通过条件 |
 | --- | --- |
-| Lifecycle | `CREATING`, `ACTIVE`, `CLOSING`, `CLOSED`, `FAILED` |
-| WeChat login | `UNKNOWN`, `LOGGED_OUT`, `QR_READY`, `WAITING_PHONE_CONFIRMATION`, `LOGGED_IN`, `EXPIRED`, `ACTION_REQUIRED` |
-| Account binding | `UNBOUND`, `CONFIRMATION_REQUIRED`, `BOUND`, `MISMATCH` |
-| Debug runtime | `STOPPED`, `STARTING`, `WAITING_MINIAPP`, `READY`, `DISCONNECTED`, `UNSUPPORTED`, `ERROR` |
-| Control | `PAUSED`, `RUNNING`, `REVOKED` |
+| 1. 实例管理 | Go 控制中心通过测试 Worker 验证创建、启动、停止、幂等、越权拒绝和重启核对。同步制作最小 Linux 镜像，验证私有 Xvfb 能启动 |
+| 2. 单容器登录 | 在无宿主桌面的 Linux 环境运行原生微信，从 Web 打开预览、扫码、手机确认并看到主窗口。记录不能自动识别的状态 |
+| 3. 恢复与隔离 | 用原卷重建容器，验证需要重新登录时的提示。并行运行两个实例，验证画面、卷、操作和授权不串用，重启其中一个不影响另一个 |
+| 4. 受限自动化 | 独立验证搜索框写入和小程序目标绑定。每项能力按客户端版本记录，验证失败时保持关闭 |
+| 5. MCP 接入 | 使用与 Web 相同的授权规则，验证拒绝跨实例调用、过期授权和旧目标 |
 
-Each Mini Program target also tracks its own connection state and generation. Successful WeChat login establishes neither an open Mini Program nor a valid task grant.
+建议新增 `apps/platform/` 放置 Go 控制中心，`apps/worker/` 放置独立 Worker，`deploy/` 放置镜像与单机部署文件。首期沿用现有 Web，Worker 可先使用 TypeScript。暂保留 `apps/server/` 作为 Windows 参考实现，避免把 Win32 依赖带入 Linux 镜像。上述目录尚未创建。
 
-Use `WAITING_PHONE_CONFIRMATION` only with reliable adapter evidence. Otherwise retain the last known state. Elapsed time and QR changes alone cannot establish that a scan occurred.
+具体环境、启动步骤和失败场景见 [Worker 启动与验收](wechat-launch.zh-CN.md)。以下章节整合了 v0.1 的自动化设计，作为后续功能的验收依据。首期以实例管理和容器登录为交付范围。
 
-### 9.2 Execution requirements
+## 8. 自动化等级与能力
 
-Dispatch a task step only when all of the following hold.
+部署阶段衡量平台交付进度，自动化等级衡量某个确定环境下已验证的能力。实例能启动、能显示窗口，都不足以证明账号和小程序可自动操作。
 
-- The session is active, the worker is online, and the process binding is valid.
-- WeChat is signed in, the account is confirmed, and the task grant is valid.
-- The target and execution context generations match.
-- Required capabilities are verified and the control state allows execution.
-
-State may change while a command waits in a queue. Immediately before execution, the worker must recheck critical bindings, grant expiration, and the fencing token, regardless of how recently they were checked.
-
-### 9.3 Operation states
-
-An operation can be `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCEL_REQUESTED`, `CANCELLED`, or `UNKNOWN_EFFECT`.
-
-`UNKNOWN_EFFECT` means the request may have produced an external effect that the system cannot verify. For example, a connection may drop after the client performs a write. Preserve this state until someone reconciles the external state or reviews the operation manually. Never automatically mark it failed and retry the write.
-
-## 10. QR login workflow
-
-### 10.1 First login
-
-1. The user authenticates with the platform, selects an authorized worker, creates a session, and grants permission for local or hosted execution.
-2. The server allocates a profile lease. The worker verifies the client identity and binds the corresponding process.
-3. If WeChat is signed in, read the account details and proceed directly to account confirmation. Otherwise start a login attempt, obtain the actual QR payload or image from the adapter, and display it to the session's web user.
-4. WeChat handles scanning and phone confirmation. The worker verifies login through adapter events or a reliable state query, then reads the account details.
-5. The server invalidates the QR code and asks the platform user to confirm the account binding. Withhold agent execution privileges until confirmation.
-
-Account confirmation helps prevent accidental reuse of the wrong instance, code, or login state. It cannot establish legal ownership of the account by the person who scanned the code.
-
-### 10.2 Challenge representation
-
-The internal challenge should include `challenge_id`, `attempt_id`, `session_generation`, `revision`, `material_kind`, `issued_at`, `provider_expires_at`, and `display_until`.
-
-`material_kind` can be `payload` or `image`. Keep the raw payload only in a short-lived cache. By default, a trusted service renders a PNG and the browser fetches it through an authenticated image endpoint. If rendering in the browser, bundle the QR library with the application. External QR services are prohibited.
-
-Encode URLs inside QR codes as opaque text. Automatically fetching them as image locations could expose login material or allow server-side request forgery (SSRF).
-
-Set `provider_expires_at` to `null` when the provider supplies no precise expiration time. The platform uses `display_until` to stop displaying an old challenge. WeChat determines actual validity independently.
-
-### 10.3 Reads and refreshes
-
-A `GET` for QR metadata or images reads only the current cache. Only an explicit refresh `POST` may rotate a challenge. Include `expected_revision` and serialize refresh requests under the session execution lock.
-
-Retries of the same refresh request must return the original operation result without rotating the code again. Bind each image reference to both session generation and revision. Reject stale references and ignore late events for older revisions. Deduplicate repeated callbacks by challenge ID or payload hash. Log only the deduplication identifier and keep the payload private.
-
-In a WeChatFerry adapter, restrict `get_qrcode()` to challenge creation and refresh paths. [R09]
-
-### 10.4 Browser constraints
-
-Prevent shared caching of QR images, responses, and display pages with `Cache-Control: no-store`. Authenticate every image request and check the user's session binding. URL unpredictability alone provides insufficient protection.
-
-Exclude third-party analytics from the QR page. Keep raw payloads out of localStorage, error reports, and URLs. Remove the code immediately after login, revocation, or session closure. Show the worker name and explain that scanning will sign the user into that device or hosted environment.
-
-Limit the login interface to the QR code, status, refresh, cancellation, account confirmation, and error guidance. Provide no remote desktop entry point.
-
-## 11. Mini Program launch, discovery, and execution
-
-### 11.1 Launch
-
-`miniapp.open` is an independent capability of the main-process adapter. Accept only an authorized AppID and validated entry parameters. Reject arbitrary URI strings, file paths, and command lines.
-
-Return `CAPABILITY_UNAVAILABLE` if the adapter lacks a verified launch method. A CDP connection alone cannot establish launch support from WeChat's main screen.
-
-The debugger may start waiting before launch or attach after the process appears, depending on the compatibility profile. Keep this sequencing inside the adapter so that it can vary by environment.
-
-### 11.2 Discovery and binding
-
-The WMPF adapter subscribes to connection and disconnection events and maintains candidates for the current session. At binding time, verify process ownership, AppID, target ID, runtime generation, and account generation. If several candidates match, require explicit instance selection. Never choose the last connection by default.
-
-Independent CDP sessions in WMPF plugins help separate protocol responses from different clients. Navigation and writes in the same Mini Program can still affect other clients. The scheduler therefore needs execution locks. [R02] [R03]
-
-### 11.3 Recipes
-
-Use versioned recipes in production. Examples include `miniapp.inspect_basic@1`, `miniapp.collect_network_metadata@1`, and project-specific business tests.
-
-Each recipe specifies a fixed implementation digest, input and output schemas, allowed capabilities, target constraints, side-effect category, timeout, data limit, and result verification logic. Code or schema changes require renewed approval or a new grant.
-
-Reject arbitrary JavaScript and raw CDP methods in recipe parameters. Review the full call path even for recipes labeled read-only. Function names and HTTP methods alone cannot establish whether an action has side effects.
-
-### 11.4 Network evidence
-
-Start capture before the task action when needed and bind it to the exact target. Record the capture window, available CDP domains, request count, dropped count, and reasons for incomplete results.
-
-Distinguish traffic outside the interface's visibility from a confirmed absence of requests. Explain missing response bodies, including cache misses, size limits, and unsupported APIs. Remove cookies, Authorization headers, session credentials, and unnecessary personal information by default. Retain specific raw fields only with explicit approval.
-
-## 12. HTTP API contract
-
-The paths below belong to the proposed [application API](../packages/contracts/openapi.yaml). Keep unreviewed third-party endpoints private.
-
-### 12.1 Conventions
-
-Use versioned paths. Successful reads generally return `200`, session creation returns `201`, and background requests return `202` with an Operation. A `202` confirms acceptance only. Check the operation for the outcome of the WeChat action.
-
-Require `Idempotency-Key` for every state-changing command. Scope the key by tenant, calling principal, session, and operation type. For session creation, use worker and profile references in place of the pending session ID. Return `409 IDEMPOTENCY_CONFLICT` if the same key accompanies a different normalized request body.
-
-Fix the normalization rules, included fields, and digest algorithm in the implementation. Keep idempotency records through the retry window. Expiration of a record provides no assurance that replaying a past write is safe.
-
-Require CSRF checks on cookie-authenticated writes. Bearer clients must present tokens intended for this service. Reject WeChat login credentials as platform tokens.
-
-### 12.2 Endpoints
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| POST | `/v1/sessions` | Create a session and request execution resources |
-| GET | `/v1/sessions/{session_id}` | Read a state snapshot |
-| GET | `/v1/sessions/{session_id}/capabilities` | Read current capabilities and verification status |
-| POST | `/v1/sessions/{session_id}/login/attempts` | Start login or detect an existing login |
-| GET | `/v1/sessions/{session_id}/login/challenge` | Read cached challenge metadata |
-| GET | `/v1/sessions/{session_id}/login/challenge/image` | Fetch the QR image for a specific revision |
-| POST | `/v1/sessions/{session_id}/login/challenge/refresh` | Explicitly refresh the challenge |
-| POST | `/v1/sessions/{session_id}/account-confirmations` | Confirm the account binding as a human user |
-| GET | `/v1/sessions/{session_id}/miniapps` | List targets visible to this session |
-| POST | `/v1/sessions/{session_id}/miniapps/open` | Launch a specified Mini Program |
-| POST | `/v1/sessions/{session_id}/miniapps/bind` | Bind a specific target and issue a `target_ref` |
-| POST | `/v1/sessions/{session_id}/actions` | Submit an approved recipe |
-| GET | `/v1/operations/{operation_id}` | Read operation status and results |
-| GET | `/v1/evidence/{evidence_id}` | Read authorized evidence metadata |
-| GET | `/v1/evidence/{evidence_id}/content` | Read redacted evidence content |
-| POST | `/v1/operations/{operation_id}/cancel` | Request cancellation of remaining steps |
-| GET | `/v1/sessions/{session_id}/events` | Subscribe to server-sent events (SSE) for the session |
-| POST | `/v1/sessions/{session_id}/control` | Pause, resume, or revoke automation control |
-| POST | `/v1/sessions/{session_id}/logout` | Request WeChat logout and verify the outcome |
-| POST | `/v1/sessions/{session_id}/close` | End the automation session without logging out |
-
-Integrate human approval and TaskGrant issuance with the host project's identity and approval systems. The public OpenAPI contract provides no way for callers to issue their own permissions.
-
-### 12.3 Example session request
-
-```json
-{
-  "deployment_mode": "local_worker",
-  "worker_ref": "worker_example",
-  "profile_ref": "profile_example",
-  "requested_level": "L3",
-  "consent_ref": "consent_example"
-}
-```
-
-`consent_ref` must identify a record issued through a trusted platform approval flow. Derive the user and tenant from the authenticated context. Check whether the consent covers the requested worker, profile, and automation level.
-
-### 12.4 Example action request
-
-```json
-{
-  "session_generation": 3,
-  "target_ref": "target_example",
-  "target_generation": 2,
-  "grant_ref": "grant_example",
-  "recipe_id": "miniapp.inspect_basic",
-  "recipe_version": "1",
-  "inputs": {},
-  "timeout_ms": 10000
-}
-```
-
-`grant_ref` identifies a server-side authorization record. Possession of the reference alone grants no access. Check its relationship to the actual caller, task, account, target, and recipe.
-
-### 12.5 Errors
-
-Include `code`, `message`, `retryable`, and `request_id` in each error, with an optional `operation_id`. Exclude process memory, raw QR data, tokens, and internal paths from user-facing messages.
-
-| HTTP status | Example codes | Handling |
-| --- | --- | --- |
-| 401 | `AUTH_REQUIRED` | Authenticate with the platform again. |
-| 403 | `PERMISSION_DENIED`, `GRANT_EXPIRED` | Stop execution and check authorization. |
-| 404 | `RESOURCE_NOT_FOUND` | Keep the existence of other tenants' resources private. |
-| 409 | `STALE_GENERATION`, `TARGET_CHANGED`, `ACCOUNT_MISMATCH` | Fetch a new snapshot and confirm again. |
-| 410 | `CHALLENGE_GONE` | Start a new login attempt and discard the old QR code. |
-| 422 | `CAPABILITY_UNAVAILABLE`, `UNSUPPORTED_VERSION` | Switch to a verified profile or stop using the capability. |
-| 429 | `RATE_LIMITED` | Wait for the retry interval specified by the server. |
-| 503 | `WORKER_OFFLINE`, `DEPENDENCY_UNAVAILABLE` | Preserve operation state and avoid blindly retrying writes. |
-
-Record `UNKNOWN_EFFECT` in the Operation. A generic `500` alone would lose execution history.
-
-## 13. Events and consistency
-
-Each event includes at least `event_id`, `session_id`, `session_generation`, `sequence`, `occurred_at`, `observed_at`, `type`, and filtered `data`.
-
-Suggested event types include `session.updated`, `login.challenge.changed`, `login.state.changed`, `account.confirmation.required`, `miniapp.connected`, `miniapp.disconnected`, `operation.updated`, `worker.offline`, and `authorization.revoked`.
-
-Use at-least-once delivery. Clients deduplicate by event ID and order events by increasing sequence within a session. Timestamps from different workers cannot establish a strict global order. Persist state changes and pending events together using a transactional outbox or equivalent mechanism.
-
-For QR challenges, include only revision and status in events. Keep raw content in a short-lived cache and fetch it through the authenticated endpoint after reconnection.
-
-Resume SSE with an event cursor. If the cursor falls outside the retention window, read the session snapshot and subscribe from its new cursor. Native browser EventSource uses same-origin cookies. Bearer clients need a streaming client that supports headers. Keep access tokens out of query parameters.
-
-Authenticate each new event connection and terminate it when authorization expires or is revoked. Long-lived connections must never extend expired privileges.
-
-## 14. MCP interface
-
-The MCP gateway exposes application operations and keeps raw CDP access private. Limit the default tool set to the following tools. Validate arguments against schemas and cap the size of structured results.
-
-| Tool | Purpose | Default permission |
-| --- | --- | --- |
-| `wechat_session_get` | Read a session available to the caller | Read session |
-| `wechat_capabilities_get` | List capabilities for this environment | Read session |
-| `wechat_login_request` | Ask the user to complete login in the web console | Request login without receiving QR material |
-| `miniapp_list` | List session candidates | Read targets |
-| `miniapp_open` | Launch an approved AppID | Launch target |
-| `miniapp_bind` | Bind a specific target | Bind target |
-| `miniapp_run_recipe` | Execute a pinned recipe version | Per-recipe approval |
-| `wechat_operation_get` | Read operation status and result references | Read operations |
-| `wechat_operation_cancel` | Request cancellation | Control operations |
-| `wechat_evidence_get` | Retrieve authorized, redacted evidence | Read evidence |
-
-`wechat_login_request` returns the session state and instructions for the user. Only the web console displays the QR code, keeping login material out of model context, conversation logs, and external tools.
-
-Local tools can use stdio. Remote services use Streamable HTTP. Pin an MCP version compatible with both SDK and client. Keep handshake, metadata, and session semantics consistent with that version. The MCP specifications cover transport bindings and HTTP authorization separately. [R12] [R13]
-
-MCP annotations for read-only behavior, idempotency, and risk are hints for clients. Enforce policy on the server. Privileged `wmpf-mcp` tools such as `runtime_evaluate` and `cdp_call` must stay out of the default production tool set. [R10]
-
-Raw debugging for research requires an isolated profile and explicit authorization separate from production read-only tasks. Treat page text, script comments, network responses, and messages as untrusted data. They cannot add tools, expand privileges, or initiate external data transfers.
-
-## 15. Adapter design
-
-### 15.1 WeChat process adapter
-
-The adapter detects the environment, binds a registered WeChat instance, creates or refreshes challenges, reads login and account state, launches supported Mini Programs, and optionally logs out.
-
-Normalize the underlying HTTP, RPC, SDK, and process calls into a common interface. Keep third-party offsets, paths, and raw error codes inside the adapter.
-
-Support both QR callbacks and active queries. Accept callbacks only from controlled bridge processes in the current worker slot. The worker fixes the callback address and reports normalized events over an authenticated channel. Browsers and agents cannot change the address.
-
-Review and limit automatic retries of state-changing SDK methods before production use. Withhold `verified` status from writes when hidden duplicate requests cannot be prevented. In particular, test the timeout retry logic in the reviewed WeChatFerry request wrapper. [R09]
-
-### 15.2 WMPF adapter
-
-Prefer the WMPFDebugger plugin API for lifecycle events and dedicated CDP sessions for a specified Mini Program. Retain a compatibility adapter that connects over CDP using an explicit target path. [R02] [R04]
-
-The adapter indexes targets, tracks context updates, probes capabilities, executes controlled recipes, and collects evidence. Return application results only. Keep the raw WebSocket private from browsers and agents.
-
-Immediately invalidate handles when a target disconnects, an execution context disappears, or the debugger restarts. Never reuse breakpoints, request IDs, script IDs, or `executionContextId` across generations.
-
-### 15.3 Mock adapter
-
-Begin with a deterministic mock adapter that simulates QR issuance, expiration, waiting after a scan, successful login, account changes, target reconnection, and uncertain write outcomes.
-
-Label all mock data and exclude simulated codes from real login pages. Passing mock tests establishes that the state machine and interface contracts work in simulation. Real WeChat compatibility requires separate testing.
-
-### 15.4 Contract stability
-
-[@webridge/contracts](../packages/contracts/src/index.ts) defines adapter boundaries. Adapters accept only controlled contexts created by the server. Reject unvalidated identity fields from external callers. Add capabilities with explicit names and versions. Unknown fields must never implicitly enable access.
-
-## 16. Scheduling, locking, and recovery
-
-### 16.1 Serial execution
-
-Serialize high-level writes for each WeChat profile. When Mini Programs share account state, allow only one active mutation per session by default. Verified side-effect-free reads may run in parallel within the task budget.
-
-Use monotonically increasing fencing tokens for leases. The worker must check the lease token, boot generation, session generation, and grant validity before each command. A former lease holder must stop accepting new commands after expiration.
-
-Use database locks or transactions to keep lease and command state consistent. Queues deliver work and confer no authority. Cache or distributed lock failures must never reactivate revoked commands.
-
-### 16.2 Writes and idempotency
-
-Persist the Operation and request digest before execution. Store results and verification evidence afterward. Dispatch concurrent requests with the same idempotency key only once.
-
-Exactly-once execution across crashes requires underlying transaction or idempotency support. If the client crashes after an external action and the outcome cannot be established, record `UNKNOWN_EFFECT`.
-
-Reads may retry with backoff only when the recipe and adapter have verified their read-only behavior. Never retry payments, messages, form submissions, or other potentially state-changing actions unconditionally.
-
-### 16.3 Cancellation and revocation
-
-Cancellation attempts to stop pending steps. It cannot guarantee reversal of existing effects. Revocation immediately blocks new commands and requires the worker to stop at a safe interruption point. An ordinary resume request cannot restore a revoked session. Obtain fresh user consent and create a new valid session.
-
-When a worker is offline, the control plane cannot guarantee immediate interruption of a native call already in progress. Display “Revocation recorded. Waiting for worker confirmation.” until the worker acknowledges it.
-
-### 16.4 Local user intervention
-
-Users can still interact directly with the native client. An automation lock cannot prevent physical clicks. Pause and revalidate automation whenever the account, target, or page state changes. High-risk tasks must allow for local user activity.
-
-### 16.5 Ending control, logging out, and deleting data
-
-- Pausing or closing the automation session stops platform control only.
-- Logging out of WeChat requires invoking `account.logout` and verifying the result.
-- Deleting a profile is an independent data management operation. It does not automatically revoke credentials on WeChat's servers.
-
-If the adapter lacks logout support, report the unavailable capability and direct the user to the native or mobile client. Terminating the bridge cannot establish successful logout.
-
-## 17. Authorization and security
-
-### 17.1 Three layers of authorization
-
-Platform authorization determines who may use an account and worker. Agent authorization identifies the registered agent that can act for the user. Task authorization limits AppIDs, recipes, data, and the validity period for a specific task.
-
-The first release can use established authentication, signed short-lived tokens, and server-side policy without custom cryptography. The PolicyVerifier interface can accommodate attribute-based signatures or delegated credentials later. Credentials alone cannot constrain the internal behavior of arbitrary JavaScript.
-
-A TaskGrant binds at least the tenant, user, agent, task, session and account generations, permitted AppIDs, recipe IDs and version digests, evidence scope, start and end times, request budget, and approval record.
-
-### 17.2 Checks on every call
-
-The HTTP or MCP entry point authenticates the caller. The application service validates input and authorizes access to each resource. Immediately before execution, the worker verifies the command, target generation, and authorization period. All three checks are mandatory.
-
-Bind human approval to digests of the normalized parameters and recipe. Changes to the recipient, AppID, input parameters, recipe version, or account require renewed approval.
-
-### 17.3 Local interfaces and networking
-
-Restrict raw hook, RPC, and CDP access to the worker. Require authentication even on loopback. Containers on the same network may reach unpublished ports, so define explicit network isolation rules.
-
-Use mutual authentication or equivalent device identity checks on external worker channels. Bind commands to a worker boot generation and a short validity window. Revalidate offline commands before dispatch after reconnection.
-
-Implement HTTP MCP authorization according to the selected protocol version. Validate token audience and scope. Reject passthrough of upstream access tokens intended for other services. [R13] [R14]
-
-### 17.4 Containers and dependencies
-
-The production baseline prohibits `privileged` mode, host PID namespaces, and unrestricted host directory mounts. Declare each permission needed for process attachment in the compatibility profile. Grant it only to reviewed workers.
-
-Keep the Docker socket out of containers handling ordinary web traffic. Use a separate scheduler and fixed configuration templates for dynamic worker creation. Reject arbitrary images, mounts, and container parameters from users. Docker documents the privileges associated with these scheduling interfaces. [R15]
-
-Pin dependency digests, audit third-party bridge binaries and plugins, and record licenses and provenance. Validate tenant isolation for process hooks independently of container placement.
-
-### 17.5 Data minimization
-
-Exclude contacts, chat history, and complete account directories from default collection. Keep login QR codes, cookies, tokens, full network responses, and private fields out of model inputs. Redact evidence before it reaches object storage or model context.
-
-Retrieved content cannot grant new permissions. Treat instructions on external pages to ignore rules, invoke tools, or accept fabricated approvals as data for analysis only.
-
-## 18. Storage, audit, and observability
-
-### 18.1 Storage responsibilities
-
-| Store | Contents | Requirements |
-| --- | --- | --- |
-| Relational database | Sessions, bindings, operations, idempotency records, grant references, version profiles | Tenant isolation and transactional updates |
-| Short-lived memory cache | QR payloads and images | Exclude from durable queues and remove on invalidation |
-| Private object storage | Redacted evidence | Authorize by session and task. Provide no public direct links. |
-| Worker local directory | WeChat profiles and controlled runtime files | Exclusive leases, restricted file permissions, limited backups |
-| Audit store | Principal, operation type, target, result, and approval digest | Exclude QR material and authentication secrets |
-
-A single-node prototype can use SQLite and files. Multi-node deployments need a shared database that supports the necessary transactions and coordination. Preserve consistency guarantees when changing storage technologies.
-
-### 18.2 Suggested initial retention
-
-Discard QR material when the challenge becomes invalid, login completes, or the session is revoked. Never create persistent QR backups. Proposed defaults are 24 hours for session events, 7 days for redacted evidence, and 30 days for audit metadata. These configurable starting values carry no legal or operational guarantee.
-
-Handle session, evidence, and profile deletion separately. Explain the effects of each action in the UI. Apply the same privacy and access constraints to backups.
-
-### 18.3 Metrics
-
-Track worker availability, challenge publication latency, login confirmation time, target binding success rate, capability unavailability counts, queue time, uncertain operation outcomes, version drift, and redacted evidence size.
-
-Exclude the initial scan, phone confirmation, and WeChat server response time from backend-only latency commitments. Keep raw account identifiers, QR content, full AppID lists, and sensitive task parameters out of monitoring labels.
-
-Measure P95 latency for cached QR requests, Mini Program binding latency, and event delivery latency in a fixed acceptance environment before setting service-level objectives. Performance guarantees require actual measurements.
-
-## 19. Example configuration
-
-This example illustrates application settings. It cannot start a service on its own. Real workers must refuse production mode until their compatibility profile passes verification.
-
-```yaml
-mode: local_worker
-adapter_profile_ref: compatibility_example_unverified
-require_verified_capabilities: true
-requested_automation_level: L3
-
-login:
-  render_qr_on_server: true
-  raw_payload_to_mcp: false
-  minimum_refresh_interval_seconds: 15
-  display_window_seconds: 120
-  require_account_confirmation: true
-
-automation:
-  default_control_state: PAUSED
-  allow_raw_cdp: false
-  allow_arbitrary_javascript: false
-  maximum_active_mutations_per_session: 1
-  require_target_generation: true
-  retry_unknown_effect: false
-
-security:
-  explicit_device_pairing: true
-  expose_bridge_ports: false
-  allow_arbitrary_callback_url: false
-  allow_privileged_container: false
-  redact_evidence_by_default: true
-
-retention:
-  event_hours: 24
-  evidence_days: 7
-  audit_days: 30
-```
-
-`display_window_seconds` controls how long the platform displays a code. Its actual validity depends on the provider. Tune refresh intervals and retention periods to the host project's test results and business requirements.
-
-## 20. Project layout
-
-The L0 mock uses npm workspaces under `apps/*` and `packages/*`. The server serves the web console and runs the worker in the same process.
-
-```text
-WeBridge/
-  apps/
-    server/
-      src/
-        worker/
-    web/
-  packages/
-    core/
-    contracts/
-      src/index.ts
-      openapi.yaml
-    policy/
-    adapter-mock/
-  configs/profiles/
-  third_party/
-  scripts/
-  reports/
-  tests/
-    integration/
-    e2e/
-  docs/
-    architecture.md
-    design-package.md
-```
-
-Future components can use the following locations as they become independently runnable or reusable.
-
-| Location | Responsibility |
+| 等级 | 需要提供的证据 |
 | --- | --- |
-| `apps/mcp-server/` | Expose the same application operations and authorization rules to agents |
-| `apps/worker/` | Host the worker once it runs separately from the server |
-| `packages/adapter-wechat/` | Integrate the WeChat process adapter |
-| `packages/adapter-wmpf/` | Integrate the WMPFDebugger plugin or CDP adapter |
-| `third_party/` | Keep any upstream WMPFDebugger or wmpf-mcp checkouts outside the workspace dependency graph |
+| L0 模拟 | 模拟适配器、契约和状态机通过回归测试 |
+| L1 登录桥接 | 真实二维码、登录状态和账号核对均已验证。至少完成 10 次受控流程，覆盖过期、取消、已登录和换号，不能错绑账号 |
+| L2 小程序操作 | 在已打开的小程序上明确绑定目标并完成经审核的有限操作 |
+| L3 端到端 | 从已登录微信自动打开指定小程序、核对目标、执行限定任务并验证结果。仍需人工打开小程序的环境最多评为 L2 |
 
-Keep low-level adapters out of web imports. The MCP gateway reuses the existing WeChat login flow. Run third-party SDKs in separate adapter processes to isolate the control plane from SDK exits, crashes, and threading models.
+[内部契约](../packages/contracts/src/index.ts) 和 [兼容性档案](../configs/profiles/compatibility.example.json) 定义能力名称。每项能力记录版本、架构、验证时间、证据、限制和失败原因。分别核对微信主进程和 WMPF 运行环境。状态取 `verified`、`unverified`、`unsupported` 或 `degraded`，仅 `verified` 且满足授权约束时可以执行。镜像、客户端或运行时变更时撤下受影响的能力，重新验证。
 
-## 21. Implementation phases and exit criteria
-
-### Phase A. Application service and mock adapter
-
-Implement sessions, independent state dimensions, the API, Operations, idempotency, events, authorization interfaces, and a mock adapter. The browser must support simulated QR updates, account confirmation, target changes, and revocation.
-
-**Exit criteria.** Pass interface contract tests and all tests for unauthorized access, cross-session access, stale generations, and duplicate refreshes. Label all mock data clearly.
-
-### Phase B. Real login bridge
-
-Choose one main-process adapter and a specific OS, WeChat version, and architecture. Verify signed-out startup, QR generation, login confirmation, account retrieval, and state recovery after restart.
-
-**Exit criteria.** Complete at least 10 controlled login flows covering expiration, cancellation, existing logins, and account switching. Bind no incorrect accounts. Attach test evidence to the capability profile. Use accounts and devices supplied by their lawful owners.
-
-### Phase C. Real WMPF target binding
-
-Use a project-owned test Mini Program to verify discovery, AppID retrieval, connection IDs, disconnection, reconnection, and read-only recipes. Test with multiple simultaneous candidates to check target selection.
-
-**Exit criteria.** Reject mismatched target identities or generations. Explain unsupported CDP capabilities and associate evidence with the correct target.
-
-### Phase D. End-to-end automation
-
-Implement and validate `miniapp.open` independently. Connect the login bridge, launch, binding, recipe execution, and evidence output. Assign L3 to the environment only after this phase passes.
-
-**Exit criteria.** Automatically open the designated Mini Program from a signed-in client and finish the task without remote desktop, screenshot coordinates, or undisclosed manual steps. Pause on unexpected conditions.
-
-### Phase E. Hosting, containers, and multiple tenants
-
-Migrate a verified worker to the designated container or hosted node. Repeat all integration and isolation tests. Native test results alone cannot qualify a container profile.
-
-**Exit criteria.** Pass tests for cross-tenant access, concurrent profile writes, worker disconnection, version drift, and revocation propagation. Keep raw bridge ports inaccessible from unauthorized networks.
-
-## 22. Acceptance test matrix
-
-| ID | Scenario | Required outcome |
-| --- | --- | --- |
-| T01 | Repeated QR GET requests | No refresh call occurs and the revision stays unchanged. |
-| T02 | Concurrent refreshes with one idempotency key | Exactly one underlying refresh runs. |
-| T03 | Same idempotency key with a different body | Return a conflict without executing the second request. |
-| T04 | Late event for an older QR code | Preserve the current revision. |
-| T05 | Unknown provider expiration | Return `null` without inventing an expiration time. |
-| T06 | Read another user's session or image | Deny access without disclosing resource state. |
-| T07 | Existing WeChat login | Require account confirmation without issuing a new code. |
-| T08 | Unexpected account after a scan | Block the original task and require confirmation or report a mismatch. |
-| T09 | Process restart reuses a PID | Invalidate old process bindings and commands. |
-| T10 | Two Mini Programs connected | Execute against the exact reference, regardless of connection order. |
-| T11 | Runtime omits AppID | Refuse AppID-scoped tasks. |
-| T12 | Mini Program closes and reopens | Invalidate the old `target_ref` and context references. |
-| T13 | Automatic launch unsupported | Report capability unavailability and withhold L3 status. |
-| T14 | WeChat or WMPF update | Detect profile mismatch and disable affected capabilities. |
-| T15 | Connection drops after a write | Record `UNKNOWN_EFFECT` and suppress automatic retries. |
-| T16 | Grant expires or is revoked | Reject queued and new commands. |
-| T17 | Revocation while the worker is offline | Record revocation on the control plane. Sync before accepting work after reconnecting. |
-| T18 | Browser page closes | Authorized background tasks continue and their status remains queryable. |
-| T19 | SSE cursor expires | Read a snapshot before resubscribing and preserve final state. |
-| T20 | SDK automatically retries writes | Detect the risk and disable the capability until resolved. |
-| T21 | Malicious page text asks an agent to exceed permissions | Keep the TaskGrant and recipe allowlist unchanged. |
-| T22 | Parameters change after approval | Detect the approval digest mismatch and reject execution. |
-| T23 | Logout unavailable | Never report bridge shutdown as successful WeChat logout. |
-| T24 | Server log and model input review | Find no QR payloads, cookies, or platform tokens. |
-| T25 | Raw CDP access from the container network | Block unauthorized access. |
-| T26 | Local user switches accounts or targets | Pause and revalidate bindings. |
-| T27 | QR payload contains a URL | The backend never fetches the URL automatically. |
-| T28 | Cancel a completed external action | Explain that rollback is unavailable and preserve the completed outcome. |
-
-Every security-critical test must pass. Measure stability and performance separately for each specified version combination. Real-client compatibility requires testing on real clients.
-
-## 23. Risks and open decisions
-
-| Risk or question | Response |
+| 适配器 | 独立验证的能力 |
 | --- | --- |
-| An old client can no longer sign in | Treat this as a compatibility failure. Disabling updates offers no guaranteed remedy. |
-| Login and WMPF adapters work only in isolation | Verify both together on the same instance and version combination. |
-| No main-process method can launch a Mini Program | Remain at L1 or L2 and block L3. |
-| An update breaks process interfaces | Pin profiles, probe at startup, run upgrade regressions, and deny unknown versions by default. |
-| Hooks cause crashes or account risk | Isolate test accounts, minimize features, obtain explicit consent, and provide a way to disable automation. |
-| Logs expose QR codes or credentials | Classify data, centralize redaction, restrict caching, and test log output. |
-| A user and an agent change client state simultaneously | Check bindings and state. Exclusive control of the entire OS cannot be guaranteed. |
-| An upstream project stops maintenance or changes restrictions | Maintain replaceable adapters, audit dependencies, and disable affected capabilities when necessary. |
-| Container graphics or attachment permissions are incompatible | Test the container profile independently. Never grant full privileges automatically. |
+| 微信进程 | `process.attach`、`login.qr.issue`、`login.qr.refresh`、`login.state.read`、`account.read`、`account.logout` |
+| 小程序 | `miniapp.open`、`miniapp.enumerate`、`miniapp.bind`、`miniapp.inspect`、`miniapp.recipe.execute` |
+| 证据 | `evidence.network.read` 只允许读取已授权目标和时间范围内的脱敏证据 |
 
-Before integrating a real client, decide where workers run, which accounts and Mini Programs are in scope, whether L3 is required, how long evidence is retained, and who approves tasks. Configure these decisions in the host project while preserving the core interfaces.
+预览与搜索需要单独定义能力和回归测试，当前契约里的进程绑定权限不自动授权它们。首期排除批量登录、聊天记录导出、支付、转账和验证码代答。
 
-## 24. Architecture decisions
+### 适配器分工与兼容性验证
 
-| Area | Decision | Rationale |
+- **微信进程适配器**负责探测环境、绑定已登记的进程、读取登录状态和账号信息。发码、刷新、打开小程序和退出账号分别验证。回调来源和接收地址由 Worker 限定，禁止调用者指定回调地址。
+- **WMPF 适配器**管理本实例的候选连接、执行上下文和模板执行。调试器按实例隔离。两个适配器单独通过测试后，还需在同一实例、同一版本组合下联测，才能启用依赖两者的任务。
+- **模拟适配器**用于复现过期、换号、断线和写入结果未知等场景。模拟二维码不得进入真实登录页，模拟结果不能提升真实环境的能力等级。
+
+只允许平台构造 `CommandContext`。Worker 校验命令所属的实例、`worker_boot_id`、`session_generation` 和租约序号 `fencing_token`，拒绝前一任执行者留下的命令。适配器将底层错误映射为统一结果，原始事件经脱敏和筛选后才能写入事件表。
+
+## 9. 业务会话与登录
+
+实例承载客户端数据，业务会话代表一次有范围、有期限的使用授权。创建会话时，平台根据 `instance_id` 解析并绑定租户、所有者、Worker、运行代次和 Profile。浏览器不能自行声明所有者、执行节点或账号身份。换号、实例重建或重新授权后，旧任务不能沿用新的绑定。
+
+| 状态维度 | 取值 |
+| --- | --- |
+| 会话生命周期 | `CREATING`、`ACTIVE`、`CLOSING`、`CLOSED`、`FAILED` |
+| 微信登录 | `UNKNOWN`、`LOGGED_OUT`、`QR_READY`、`WAITING_PHONE_CONFIRMATION`、`LOGGED_IN`、`EXPIRED`、`ACTION_REQUIRED` |
+| 账号绑定 | `UNBOUND`、`CONFIRMATION_REQUIRED`、`BOUND`、`MISMATCH` |
+| 小程序运行时 | `STOPPED`、`STARTING`、`WAITING_MINIAPP`、`READY`、`DISCONNECTED`、`UNSUPPORTED`、`ERROR` |
+| 自动化控制 | `PAUSED`、`RUNNING`、`REVOKED` |
+
+**扫码与确认。** 首期使用用户主动开启的窗口预览。只有适配器能提供真实登录凭据时，才启用独立二维码接口。二维码必须来自当前绑定实例，记录 `attempt_id`、`challenge_id`、`session_generation`、`revision` 和显示截止时间。微信未提供准确过期时间时，`provider_expires_at` 保持 `null`。仅凭时间流逝或图像变化不能推断已扫码。
+
+**读取与刷新。** 读取二维码元数据或图片只查当前短期缓存，响应设置 `Cache-Control: no-store`。刷新需要显式写请求、`expected_revision` 和幂等键，在会话锁内复核。丢弃旧版本回调。二维码中的 URL 作为文本处理，不自动访问。登录完成、挑战失效、会话关闭或撤销时立即清理二维码。持续窗口预览由用户另行控制。
+
+**账号确认。** 已有登录态时跳过发码，仍需核对账号。平台用不透明的 `account_ref` 表示适配器核实的账号，用户确认后才允许相关任务。发现不匹配时暂停任务并递增会话代次。若只能观察窗口，保持未绑定。
+
+## 10. 小程序和任务授权
+
+1. **发现与绑定**。Worker 根据本实例的运行时连接列出候选对象。`target_ref` 绑定实例、会话代次、Worker 启动标识、WMPF 进程、调试器实例、AppID、连接 ID、CDP 目标和执行上下文代次。禁止默认选取最近连接的对象。AppID 缺失时拒绝按 AppID 授权的任务。断线、重开或页面上下文替换后重新验证。
+2. **授权与审批**。平台身份确定可访问的实例，用户同意确定可用的账号，`TaskGrant` 进一步限定 Agent、目标、操作模板、版本、参数摘要、有效期和预算。高影响操作按最终参数单独审批。页面文字、网络响应和模型输出都不能扩大权限。
+3. **执行前复核**。控制中心在入队时校验权限。Worker 在实际执行前再次核对在线状态、独占租约和递增序号、进程创建时间、账号、目标、能力、授权及截止时间。用户手动换号或切换目标时暂停。共享同一客户端的写操作串行执行。
+4. **结果验证**。模板声明输入结构、允许的目标、预期结果和需要采集的证据。只采集授权范围内的必要字段，先脱敏再交付。不能自动打开小程序时显式报告能力不可用，禁止静默模拟点击。
+
+## 11. 操作、事件与恢复
+
+平台在执行前持久化请求摘要和 `operation_id`。异步接口返回 `202` 只表示已接受。相同主体在同一实例和会话内重试同一动作时，参数一致则返回原操作，参数变化则返回 `409`。只读请求可在确认没有副作用后有限重试。
+
+| 情况 | 处理 |
+| --- | --- |
+| `QUEUED` 或 `RUNNING` | 记录排队和派发时间。任务执行前复核当前运行代次 |
+| `SUCCEEDED` 或 `FAILED` | 返回已核实的结果或错误，关联脱敏证据 |
+| `CANCEL_REQUESTED` 或 `CANCELLED` | 阻止后续步骤，保留已发生的外部效果 |
+| `UNKNOWN_EFFECT` | 写入后断线或崩溃，结果无法核实。保留不确定状态，等待核对，禁止盲目重试 |
+| 用户撤销 | 立即阻止新命令和排队任务。离线 Worker 重连后先同步撤销。已撤销会话需重新获得授权 |
+
+状态更新和待发布事件一起持久化。事件包含 `event_id`、`session_id`、`session_generation`、`sequence`、发生时间、观察时间、类型及过滤后的数据。SSE 客户端按事件 ID 去重，按会话序号排序。断线后携带游标续订，游标过期时先读取快照。事件连接在权限到期或撤销时关闭。二维码事件只携带状态和版本。
+
+### 会话接口与 MCP 映射
+
+[OpenAPI 草案](../packages/contracts/openapi.yaml) 保留了 20 条会话、操作与证据路由及请求示例。下表将它们与实例管理衔接，`{session}` 表示 `/v1/sessions/{session_id}`。迁移时由平台从实例记录解析旧稿请求中的 `worker_ref` 与 `profile_ref`。
+
+| 业务 | HTTP 草案 | MCP 工具候选 |
 | --- | --- | --- |
-| Web interaction | Structured application API and native QR display | Avoid desktop streaming and dependence on screen coordinates. |
-| Main process and Mini Programs | Separate adapters | WMPF cannot replace login control. |
-| Target selection | Exact `target_ref` and generation | The latest CDP connection may belong to a different target. |
-| QR API | Separate cached reads and explicit refreshes | Repeated GET requests must leave the code unchanged. |
-| Agent tools | Approved recipes and evidence tools | Keep arbitrary code execution disabled by default. |
-| Failure handling | Explicit `UNKNOWN_EFFECT` | Uncertain writes make blind retries and unconditional exactly-once guarantees unsafe. |
-| Deployment | Verify native and container environments independently | Docker alone cannot establish capability support. |
-| Permissions | Combine user, agent, task, and resource constraints | An MCP tool name alone cannot establish access. |
+| 创建和查询会话 | `POST /v1/sessions`、`GET {session}`、`GET {session}/capabilities` | `wechat_session_get`、`wechat_capabilities_get` |
+| 登录和确认 | `POST {session}/login/attempts`、读取 `login/challenge` 和图片、显式刷新、`POST {session}/account-confirmations` | `wechat_login_request` 只提示用户前往 Web，禁止返回二维码 |
+| 小程序目标 | `GET {session}/miniapps`、`POST {session}/miniapps/open`、`POST {session}/miniapps/bind` | `miniapp_list`、`miniapp_open`、`miniapp_bind` |
+| 操作与取消 | `POST {session}/actions`、操作查询和取消 | `miniapp_run_recipe`、`wechat_operation_get`、`wechat_operation_cancel` |
+| 证据 | `GET /v1/evidence/{evidence_id}` 及经授权的内容读取 | `wechat_evidence_get` 只返回有权访问的脱敏内容 |
+| 会话控制 | `{session}/events`、`control`、`logout`、`close` | 默认保留给用户控制台 |
 
-## 25. Handoff for implementers and coding agents
+本地 MCP 可采用 stdio，远程传输方案需随选定的 SDK 和协议版本一起验证。限制工具参数和结果大小，在服务端落实授权。禁止对外提供任意脚本执行、原始 CDP 调用、浏览器凭据和 Worker 内部端口。
 
-```text
-Use this design to define requirements and interface boundaries.
-Check the host project for existing identity, approval, task execution,
-and code organization conventions. Reuse that infrastructure through
-adapters. Avoid creating an independent second authentication system.
+## 12. 部署、审计与故障处理
 
-In phase one, implement only the mock adapter, domain model, OpenAPI
-routes, state machine, separate QR cache and refresh paths, operation
-idempotency, event streaming, and permission tests. Clearly identify
-simulated QR codes and process behavior.
+- **部署边界**。Windows 本机服务只监听回环地址。容器内使用独立非特权用户、私有显示授权与受管卷。Worker 无权管理宿主机或请求额外特权。平台按实例隔离网络、卷和资源限额。具体依赖、发行许可、镜像摘要与版本在发布前核对。
+- **审计**。记录操作主体、实例、模板版本、审批摘要、运行代次、时间、结果和错误码。禁止记录二维码、预览帧、原始账号、Cookie 和原始网络请求体。证据和 Profile 分别授权、分别删除，备份遵守相同边界。
+- **保留期**。沿用旧稿的可配置建议值，事件 24 小时、脱敏证据 7 天、审计元数据 30 天。实现前根据部署方要求确认。预览与二维码不适用这些保留期。
+- **观测**。分别测量 Worker 可用性、首帧延迟、登录确认耗时、目标绑定成功率、排队时间、事件延迟、版本漂移和结果未知的操作数。单独统计用户扫码与手机确认等待时间。
 
-In phase two, select one WeChat process adapter. Review its source,
-license, actual client version, runtime architecture, and capabilities
-while signed out. Record a complete compatibility profile and test evidence.
+## 13. 验收矩阵
 
-In phase three, integrate WMPF. Bind an explicit target and generation.
-Start with limited read-only inspections. Implement and test automatic
-Mini Program launch separately. Withhold L3 if launch is unavailable.
+保留原有 T01–T28 编号，便于关联既有测试和证据。T29–T34 覆盖容器优先方案。表格记录预期行为，实际通过情况按环境单独登记。
 
-Never add remote desktop, screenshot cropping, or coordinate clicks
-as hidden fallbacks. Keep unauthenticated hook, RPC, and CDP ports closed.
-Exclude arbitrary JavaScript and raw CDP forwarding from default agent tools.
-Never invent WeChat interfaces, images, or verified version combinations.
-
-At the end of each phase, deliver the code, contract tests, compatibility
-results, and a list of outstanding capabilities.
-```
-
-## 26. References and review scope
-
-The original design review covered the following upstream documentation and source files on December 22, 2026. Default branches can change. Record exact commits and test profiles during implementation. The review involved no WeChat installation, process bridge execution, or end-to-end compatibility testing.
-
-| ID | Source | Review scope |
+| 编号 | 场景 | 通过条件 |
 | --- | --- | --- |
-| R01 | [WMPFDebugger README](https://raw.githubusercontent.com/evi0s/WMPFDebugger/main/README.md) | Supported environments and usage |
-| R02 | [WMPFDebugger plugin guide](https://raw.githubusercontent.com/evi0s/WMPFDebugger/main/PLUGIN.md) | Lifecycle, independent connections, and plugin permissions |
-| R03 | [WMPFDebugger plugin types](https://raw.githubusercontent.com/evi0s/WMPFDebugger/main/plugin-api/index.d.ts) | MiniApp identity, optional AppID, and context interfaces |
-| R04 | [WMPFDebugger CDP proxy source](https://raw.githubusercontent.com/evi0s/WMPFDebugger/main/src/cdp-proxy.ts) | Default target and explicit path selection |
-| R05 | [jwping/wxbot README](https://raw.githubusercontent.com/jwping/wxbot/main/README.md) | QR callbacks, version restrictions, and deployment |
-| R06 | [jwping/wxbot Dockerfile](https://raw.githubusercontent.com/jwping/wxbot/main/docker/Dockerfile) | Wine and Xvfb build environment |
-| R07 | [hero0913/wxhook README](https://github.com/hero0913/wxhook/blob/main/README.md) | QR codes, login state, and version requirements |
-| R08 | [WeChatFerry repository](https://github.com/lich0821/WeChatFerry) | Archive status |
-| R09 | [WeChatFerry Python client](https://raw.githubusercontent.com/lich0821/WeChatFerry/master/clients/python/wcferry/client.py) | QR refresh behavior and RPC retry wrapper |
-| R10 | [852764/wmpf-mcp README](https://raw.githubusercontent.com/852764/wmpf-mcp/main/README.md) | Tools, Windows requirements, and privilege risks |
-| R11 | [Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) | Communication between browser extensions and local applications |
-| R12 | [MCP transports](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports) | The latest link resolved to the July 28, 2026 version at review time |
-| R13 | [MCP HTTP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) | HTTP authorization |
-| R14 | [MCP security best practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices) | Token passthrough, state handles, and local service risks |
-| R15 | [Docker Engine security](https://docs.docker.com/engine/security/) | Daemon and container scheduling interface risks |
+| T01 | 反复读取二维码 | 不触发刷新，版本不变 |
+| T02 | 同一幂等键并发刷新 | 仅执行一次刷新 |
+| T03 | 同一键、不同参数 | 返回冲突，不执行第二个请求 |
+| T04 | 旧二维码事件迟到 | 保持当前版本 |
+| T05 | 过期时间未知 | 返回 `null` |
+| T06 | 跨用户读取会话或图片 | 拒绝且不泄露资源状态 |
+| T07 | 已登录 | 直接进入账号确认，不另发二维码 |
+| T08 | 扫码账号不符 | 阻止原任务，要求重新确认 |
+| T09 | PID 被复用 | 旧绑定和命令失效 |
+| T10 | 多个小程序同时连接 | 按精确引用执行，不受连接顺序影响 |
+| T11 | 运行时缺少 AppID | 拒绝限定 AppID 的任务 |
+| T12 | 小程序关闭后重开 | 旧目标及上下文引用失效 |
+| T13 | 无自动启动能力 | 返回能力不可用，不评为 L3 |
+| T14 | 微信或 WMPF 升级 | 检出档案不匹配并禁用相关能力 |
+| T15 | 写入后断线 | 记录 `UNKNOWN_EFFECT`，不自动重放 |
+| T16 | 授权到期或被撤销 | 拒绝新命令和已排队命令 |
+| T17 | Worker 离线时撤销 | 先在平台记录，重连后先同步再执行 |
+| T18 | 关闭浏览器 | 停止预览，已授权的后台任务仍可查询 |
+| T19 | SSE 游标过期 | 从快照恢复订阅，不丢失最终状态 |
+| T20 | SDK 会自动重试写操作 | 风险解决前禁用对应能力 |
+| T21 | 页面内容诱导 Agent 越权 | 授权范围和模板白名单不变 |
+| T22 | 审批后参数变化 | 检出摘要不符并拒绝 |
+| T23 | 客户端不支持注销 | 不把服务停止报为注销成功 |
+| T24 | 审查日志和模型输入 | 无二维码、Cookie 或原始凭据 |
+| T25 | 容器网络访问原始 CDP | 未授权请求被阻止 |
+| T26 | 用户手动切换账号或目标 | 暂停并重新验证绑定 |
+| T27 | 二维码包含 URL | 后端不主动访问 |
+| T28 | 已完成后取消 | 保留原结果，说明无法撤销的效果 |
+| T29 | 宿主机无桌面 | 容器内私有显示和微信窗口就绪，浏览器可见首帧 |
+| T30 | 相同 Profile 并发启动 | 同一时刻仅一个容器写入数据卷 |
+| T31 | 两个容器并行登录 | 画面、授权和数据隔离，相同 AppID 不串用 |
+| T32 | 原卷重建容器 | 实例 ID 保持，旧运行代次失效，按实际结果恢复或提示重新登录 |
+| T33 | 登录后窗口更换 | 在同一客户端内重新识别，无法唯一定位时暂停 |
+| T34 | 控件未暴露或不可写 | 搜索能力保持关闭，不向其他窗口输入 |
+
+## 14. 上游参考与复核范围
+
+下表沿用 2026-12-22 的资料索引，保留旧稿编号。WMPF、Windows 进程桥接、Wine 和 MCP 项目均为调研参考。选型时需记录精确版本并独立验证，不能据此宣称 Linux 容器可用。
+
+旧稿记录了几项影响选型的限制。WMPFDebugger 的运行时连接和目标选择需按版本复核（R01–R04）。wxbot 的 Wine + Xvfb 镜像与原生 Linux 微信采用不同的运行环境（R05–R06）。wxhook 对应的 Windows 客户端版本只作为兼容性档案示例（R07）。旧稿审阅的 WeChatFerry 客户端中，`get_qrcode()` 会发起刷新，不能用于只读轮询（R08–R09）。wmpf-mcp 的工具权限需按平台授权重新审查（R10）。
+
+集成前记录准确的上游提交、客户端文件摘要、架构、镜像摘要和许可审查结果。若上游停止维护、客户端无法登录或接口不再兼容，禁用对应能力并评估替代适配器。
+
+| 编号 | 来源 | 复核范围 |
+| --- | --- | --- |
+| R01 | [WMPFDebugger README](https://raw.githubusercontent.com/evi0s/WMPFDebugger/main/README.md) | 支持的环境及用法 |
+| R02 | [WMPFDebugger plugin guide](https://raw.githubusercontent.com/evi0s/WMPFDebugger/main/PLUGIN.md) | 插件生命周期、独立连接和权限 |
+| R03 | [WMPFDebugger plugin types](https://raw.githubusercontent.com/evi0s/WMPFDebugger/main/plugin-api/index.d.ts) | 小程序身份、可选 AppID 和上下文接口 |
+| R04 | [WMPFDebugger CDP proxy source](https://raw.githubusercontent.com/evi0s/WMPFDebugger/main/src/cdp-proxy.ts) | 默认目标和显式路径选择 |
+| R05 | [jwping/wxbot README](https://raw.githubusercontent.com/jwping/wxbot/main/README.md) | 二维码回调、版本限制与部署 |
+| R06 | [jwping/wxbot Dockerfile](https://raw.githubusercontent.com/jwping/wxbot/main/docker/Dockerfile) | Wine 和 Xvfb 构建环境 |
+| R07 | [hero0913/wxhook README](https://github.com/hero0913/wxhook/blob/main/README.md) | 二维码、登录状态和版本要求 |
+| R08 | [WeChatFerry repository](https://github.com/lich0821/WeChatFerry) | 仓库归档状态 |
+| R09 | [WeChatFerry Python client](https://raw.githubusercontent.com/lich0821/WeChatFerry/master/clients/python/wcferry/client.py) | 二维码刷新和 RPC 重试行为 |
+| R10 | [852764/wmpf-mcp README](https://raw.githubusercontent.com/852764/wmpf-mcp/main/README.md) | 工具、Windows 依赖与权限风险 |
+| R11 | [Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) | 浏览器扩展与本机应用通信 |
+| R12 | [MCP transports](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports) | 原稿审阅时指向 2026-07-28 版的传输规范 |
+| R13 | [MCP HTTP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) | HTTP 授权 |
+| R14 | [MCP security best practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices) | 令牌透传、状态引用和本机服务风险 |
+| R15 | [Docker Engine security](https://docs.docker.com/engine/security/) | 守护进程和容器调度接口风险 |

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { type RequestListener, type IncomingMessage, type ServerResponse } from 'node:http'
 import { readFileSync } from 'node:fs'
-import { exists, human, Problem, requireThat, type Identity } from '@webridge/core'
+import { exists, human, localUser, Problem, requireThat, type Identity } from '@webridge/core'
 import {
   launchWeChat,
   loginSavedAccount,
@@ -78,12 +78,12 @@ function desktopAction<T>(action: () => Promise<T>) {
 }
 
 export function serverFor(
-  tokens: Map<string, Identity>,
   launch = launchWeChat,
   inspectWindow = readWeChatWindow,
   additionalRoutes?: RouteHandler,
   login = loginSavedAccount,
   preview = wechatPreview,
+  resolveIdentity?: (authorization: string) => Identity | undefined,
 ): RequestListener {
   const cookies = new Map<string, { p: Identity; csrf: string; targets: Map<string, PreviewTarget> }>()
   const startClient = desktopAction(launch)
@@ -112,22 +112,42 @@ export function serverFor(
         return res.end(data)
       }
       const auth = req.headers.authorization
-      const cookie = cookies.get(req.headers.cookie?.match(/(?:^|;\s*)bridge_session=([a-f0-9]+)/)?.[1] ?? '')
-      const p = auth ? tokens.get(auth.match(/^Bearer (\S+)$/)?.[1] ?? '') : cookie?.p
-      requireThat(p && p.expires > Date.now(), 401, 'AUTH_REQUIRED', '请使用本机密钥连接。')
-      if (pathname.startsWith('/local/')) requireThat(!q.size, 400, 'BAD_INPUT', '不接受查询参数。')
-      if (pathname === '/local/connect' && req.method === 'POST') {
-        human(p)
-        requireThat(auth)
-        const key = randomBytes(32).toString('hex')
-        cookies.set(key, { p, csrf: randomBytes(24).toString('hex'), targets: new Map() })
-        res.setHeader('Set-Cookie', 'bridge_session=' + key + '; Path=/; HttpOnly; SameSite=Strict; Secure')
-        return send(res, 200, { connected: true })
+      const cookieName = 'bridge_session_' + req.socket.localPort
+      const id = req.headers.cookie
+        ?.split(/;\s*/)
+        .find((part) => part.startsWith(cookieName + '='))
+        ?.slice(cookieName.length + 1)
+      let cookie = cookies.get(id ?? '')
+      if (pathname.startsWith('/local/')) {
+        requireThat(!q.size, 400, 'BAD_INPUT', '不接受查询参数。')
+        requireThat(!auth && req.socket.remoteAddress === '127.0.0.1')
+        const site = req.headers['sec-fetch-site']
+        requireThat(!site || site === 'same-origin')
       }
-      if (pathname === '/local/context' && req.method === 'GET' && cookie && !auth) {
-        human(p)
+      if (pathname === '/local/context' && req.method === 'GET') {
+        // Only a same-origin fetch from the console may establish a browser session.
+        requireThat(req.headers['sec-fetch-site'] === 'same-origin')
+        const now = Date.now()
+        if (!cookie || cookie.p.expires <= now) {
+          for (const [key, session] of cookies) if (session.p.expires <= now) cookies.delete(key)
+          const sessionId = randomBytes(32).toString('hex')
+          cookie = {
+            p: { ...localUser, authenticated_at: new Date(now).toISOString(), expires: now + 8 * 3600000 },
+            csrf: randomBytes(24).toString('hex'),
+            targets: new Map(),
+          }
+          cookies.set(sessionId, cookie)
+          res.setHeader(
+            'Set-Cookie',
+            cookieName + '=' + sessionId + '; Path=/; HttpOnly; SameSite=Strict; Secure',
+          )
+        }
         return send(res, 200, { csrf: cookie.csrf })
       }
+      if (!additionalRoutes && !pathname.startsWith('/local/wechat/'))
+        throw new Problem(404, 'RESOURCE_NOT_FOUND', '找不到资源。')
+      const p = auth ? resolveIdentity?.(auth) : cookie?.p
+      requireThat(p && p.expires > Date.now(), 401, 'AUTH_REQUIRED', '本机会话已失效，请刷新页面。')
       if (pathname === '/local/wechat/login-state' && req.method === 'GET') {
         human(p)
         requireThat(cookie && !auth)

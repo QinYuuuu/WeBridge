@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
-import { localUser, Problem } from '@webridge/core'
+import { Problem } from '@webridge/core'
 import { serverFor } from '../../apps/server/src/http.ts'
 import type { WeChatWindowState } from '../../apps/server/src/wechat.ts'
 import { join } from 'node:path'
@@ -19,7 +19,6 @@ synthetic.data.fill(255)
 const pixels = PNG.sync.write(synthetic)
 const http = createServer(
   serverFor(
-    new Map([['test-user', localUser]]),
     async () => (++launches === 1 ? 'started' : 'already_running'),
     async () => desktop,
     undefined,
@@ -62,20 +61,17 @@ try {
   await page.goto('http://127.0.0.1:' + addr.port)
   await visible('微信登录')
   await shot('start')
-  const key = page.getByPlaceholder('输入本机连接密钥')
-  await key.fill('incorrect')
-  await click('连接本机')
-  await visible('请使用本机密钥连接。')
-  await key.fill('test-user')
-  await click('连接本机')
   await visible('本机已连接')
+  assert.equal(await page.locator('input[type=password]').count(), 0)
+  assert.equal(launches, 0)
+  assert.equal(logins, 0)
+  assert.equal(frames, 0)
   await page.reload()
   await visible('本机已连接')
   assert.doesNotMatch(await page.locator('body').innerText(), /模拟|Mock/i)
   for (const path of ['/mock/context', '/mock/connect', '/v1/sessions']) {
     const response = await page.request.fetch(new URL(path, page.url()).href, {
       method: path.endsWith('context') ? 'GET' : 'POST',
-      headers: { Authorization: 'Bearer test-user' },
       data: {},
     })
     assert.equal(response.status(), 404)

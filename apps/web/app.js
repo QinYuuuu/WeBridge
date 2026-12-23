@@ -1,6 +1,5 @@
 const $ = (selector) => document.querySelector(selector)
-const form = $('#connect')
-const input = $('#key')
+const retry = $('#retry')
 const launch = $('#launch')
 const direct = $('#direct')
 const preview = $('#preview')
@@ -23,8 +22,6 @@ let state
 let loginRevision = 0
 let loginRecheckAt = 0
 
-$('#key-path').textContent = '.webridge/key-' + location.port
-
 function notice(message = '') {
   feedback.textContent = message
   feedback.hidden = !message
@@ -33,11 +30,10 @@ function guide(title, detail) {
   $('#step').textContent = title
   $('#hint').textContent = detail
 }
-async function api(path, { token, write, signal, body = {} } = {}) {
+async function api(path, { write, signal, body = {} } = {}) {
   const response = await fetch('/local/' + path, {
     method: write ? 'POST' : 'GET',
     headers: {
-      ...(token && { Authorization: 'Bearer ' + token }),
       ...(write && {
         'Content-Type': 'application/json',
         'X-CSRF-Token': csrf || '',
@@ -56,7 +52,7 @@ async function api(path, { token, write, signal, body = {} } = {}) {
 function connection(value) {
   if (!value) stopPreview()
   csrf = value
-  form.hidden = !!csrf
+  retry.hidden = !!csrf
   $('#actions').hidden = !csrf
   $('#online').textContent = csrf ? '本机已连接' : '未连接'
   $('#online').classList.toggle('live', !!csrf)
@@ -64,32 +60,23 @@ function connection(value) {
     $('#launch-status').textContent = '点击“打开微信”启动或定位本机微信。'
     guide('选择登录方式', '微信打开后，这里会显示当前账号的登录提示或扫码步骤。')
   } else {
-    guide('连接本机', '连接后可选择微信进程持续预览。')
+    guide('本机服务未连接', '请确认 WeBridge 正在运行后重新连接。')
   }
 }
-async function connect(token) {
-  const submit = $('button[type=submit]')
-  submit.disabled = true
+async function connect() {
+  retry.disabled = true
   notice()
   try {
-    if (token) await api('connect', { token, write: true })
     const context = await api('context')
     connection(context.csrf)
   } catch (error) {
     connection()
-    if (error.status === 404) notice('请重启 WeBridge 服务并刷新页面，再用新密钥连接。')
-    else if (token || error.status !== 401) notice(error.message)
+    notice(error.status === 401 || error.status === 404 ? '请重启 WeBridge 服务并刷新页面。' : error.message)
   } finally {
-    submit.disabled = false
+    retry.disabled = false
   }
 }
-form.onsubmit = (event) => {
-  event.preventDefault()
-  const token = input.value.trim()
-  input.value = ''
-  if (token) connect(token)
-  else notice('请输入本机连接密钥。')
-}
+retry.onclick = connect
 
 // Preview and sign-in have independent lifetimes. A new window can replace the login window.
 const processes = $('#processes')
@@ -222,7 +209,8 @@ preview.onclick = async () => {
     if (signal.aborted) return
     const heartbeat = setInterval(async () => {
       try {
-        await api('context', { signal })
+        const context = await api('context', { signal })
+        if (context.csrf !== csrf) throw Object.assign(new Error('本机会话已变更。'), { status: 401 })
       } catch (error) {
         if (!signal.aborted) previewError(error)
       }

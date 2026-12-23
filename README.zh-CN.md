@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-在 Windows 电脑上从浏览器使用微信已保存的账号直接登录，也可预览微信登录窗口并用手机扫码。登录和手机确认由微信处理。WeBridge 不会上传、保存或解析二维码。
+在 Windows 电脑上从浏览器使用微信已保存的账号直接登录，也可预览微信登录窗口并用手机扫码。登录和手机确认由微信处理。WeBridge 不会上传、保存或解析二维码。 [平台架构](docs/architecture.md)规划了 Go 控制中心和每实例一个 Linux 容器的部署方式，目前仍处于设计阶段。
 
 ## 本地启动
 
@@ -21,17 +21,13 @@ if (-not (Test-Path -LiteralPath config.toml)) {
 npm start
 ```
 
-打开[本机登录页](http://127.0.0.1:3780)。在项目根目录另开一个 PowerShell 窗口，将连接密钥复制到剪贴板。
+打开[本机登录页](http://127.0.0.1:3780)，页面会自动连接。启动前可设置 `$env:PORT` 更改端口。开发时使用 `npm run dev` 监听 TypeScript 变化并自动重启服务。
 
-```powershell
-Get-Content -LiteralPath .webridge/key-3780 -Raw | Set-Clipboard
-```
-
-服务只监听 127.0.0.1。请勿转发端口、上传密钥或把密钥放入 URL。每次启动都会生成新密钥，有效期 8 小时。可在启动前设置 `$env:PORT` 更改端口，密钥文件名中的端口也会改变。开发时可用 `npm run dev` 监听 TypeScript 变化并自动重启服务。
+**仅用于可信的单用户开发机。** 服务只监听 `127.0.0.1`，能访问该端口的本机用户和程序可能操作微信或读取预览。请勿转发端口或通过反向代理对外开放。
 
 ## 在网页上登录
 
-1. 粘贴密钥，点“连接本机”，再点“打开微信”。网页会启动或定位本机微信。如果窗口未出现，请检查任务栏或系统托盘。
+1. 点“打开微信”启动或定位本机微信。如果窗口未出现，请检查任务栏或系统托盘。
 2. **使用已保存的账号**时，在微信窗口核对账号，回到网页点“直接登录”，按微信提示完成手机确认。无需共享窗口。若数秒后微信仍停在账号页，可点“重试直接登录”或在客户端手动点“进入微信”。如需换号，在微信中点“切换账号”后继续扫码。
 3. **扫码登录**时，可直接扫描微信窗口中的二维码，也可以按下方说明在网页预览后扫码。请在手机上核对登录设备后再确认。二维码过期时请在客户端刷新。
 
@@ -39,7 +35,7 @@ Get-Content -LiteralPath .webridge/key-3780 -Raw | Set-Clipboard
 
 ## 持续预览
 
-连接本机后，点“选择微信进程”，再点对应的“预览微信 · PID …”。账号页、扫码页、手机确认页和登录后的窗口都可以预览。登录后可能显示聊天内容。切换标签页或停止登录检测不会停止预览。点“停止预览”、刷新或关闭网页会结束传输。
+点“选择微信进程”，再点对应的“预览微信 · PID …”。账号页、扫码页、手机确认页和登录后的窗口都可以预览。登录后可能显示聊天内容。切换标签页或停止登录检测不会停止预览。点“停止预览”、刷新或关闭网页会结束传输。
 
 进程预览仅通过本机接口按需传输 PNG 帧，不保存图片。微信更换窗口时会在同一进程内重新查找，窗口最小化、暂时隐藏或存在多个候选窗口时暂停画面。若进程退出或重启，需重新选择。部分客户端可能无法渲染画面，可点“仅共享一个窗口”，在浏览器中授权共享指定窗口。此模式在浏览器本地显示，所选窗口关闭后需重新选择。
 
@@ -47,8 +43,7 @@ Get-Content -LiteralPath .webridge/key-3780 -Raw | Set-Clipboard
 
 | 请求 | 用途 |
 | --- | --- |
-| `POST /local/connect` | 用本机 Bearer 密钥换取 HttpOnly、Secure、SameSite=Strict Cookie |
-| `GET /local/context` | 用 Cookie 获取 CSRF 令牌 |
+| `GET /local/context` | 由同源页面自动建立或复用本机会话，设置 HttpOnly、Secure、SameSite=Strict Cookie 并返回 CSRF 令牌 |
 | `POST /local/wechat/launch` | 提交空对象 `{}`，需要 Cookie、CSRF 令牌和幂等键。返回 `started` 或 `already_running` |
 | `POST /local/wechat/login` | 提交空对象 `{}`，需要 Cookie、CSRF 令牌和幂等键。仅在已保存账号页调用唯一可用的登录按钮。`login_requested` 仅表示已触发按钮，登录结果以微信为准 |
 | `GET /local/wechat/login-state` | 仅用本机用户 Cookie 读取指定客户端的窗口状态 |
@@ -59,7 +54,7 @@ Get-Content -LiteralPath .webridge/key-3780 -Raw | Set-Clipboard
 
 ## 开发和验证
 
-[apps/server](apps/server/) 提供本机接口和 Windows 窗口识别，[apps/web](apps/web/) 为同一服务托管的静态页面。默认服务不创建模拟数据库，不注册模拟会话或 `/v1` 业务路由。旧的适配器与[会话路由](tests/integration/session-routes.ts)仅用于回归测试。原有[设计文档](docs/architecture.md)和 [OpenAPI](packages/contracts/openapi.yaml) 描述的自动化能力尚未接入真实账号。
+[apps/server](apps/server/) 提供本机接口和 Windows 窗口识别，[apps/web](apps/web/) 为同一服务托管的静态页面。默认服务不创建模拟数据库，不注册模拟会话或 `/v1` 业务路由。旧的适配器与[会话路由](tests/integration/session-routes.ts)仅用于回归测试。[架构设计](docs/architecture.md)和 [OpenAPI](packages/contracts/openapi.yaml) 描述的自动化能力尚未接入真实账号。
 
 | 命令 | 范围 |
 | --- | --- |

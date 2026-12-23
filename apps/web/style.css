@@ -93,32 +93,24 @@ p {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-form,
 #actions {
   margin-top: 30px;
 }
-label {
-  font-weight: 600;
-}
-input,
 button {
   font: inherit;
   width: 100%;
   background: white;
   color: inherit;
   padding: 10px 14px;
-  margin: 8px 0;
+  font-weight: 600;
+  cursor: pointer;
+  margin: 14px 0 0;
   border: 1px solid #cfddd8;
   border-radius: 9px;
 }
 :focus-visible {
   outline: 3px solid #37ac90;
   outline-offset: 2px;
-}
-button {
-  font-weight: 600;
-  cursor: pointer;
-  margin: 14px 0 0;
 }
 button.primary {
   background: var(--teal);

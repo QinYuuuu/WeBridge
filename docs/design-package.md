@@ -1,46 +1,33 @@
-# WeChat process bridge design package
+# WeBridge design and contracts
 
-Version 0.1 · December 22, 2026
+Start with the [platform architecture](architecture.md). It brings the instance lifecycle, automation levels, authorization rules, acceptance tests and source review into one specification. The planned Go control plane manages one Linux container per WeChat instance. The [current Windows prototype](../README.md) runs locally.
 
-This package describes how to integrate a web console, a WeChat process bridge, WMPF Mini Program debugging, and MCP tools into another project. It contains design files only. It includes no WeChat client, hook binaries, login credentials, or verified container images. See the [project README](../README.md) to run the local mock implementation.
+## Reading guide
 
-## Reading order
-
-Start with the [architecture and automation levels](architecture.md#33-automation-levels). Decide whether your project needs L1 login bridging, L2 runtime operations, or L3 end-to-end automation. Use the OpenAPI contract for application routes and the TypeScript interfaces for internal adapters.
-
-The example compatibility profile deliberately disables production execution. Record actual file digests, versions, test evidence, and license review results before marking any capability as `verified`.
-
-## Files
-
-| File | Contents |
+| File | Scope |
 | --- | --- |
-| [architecture.md](architecture.md) | Standalone design with 28 acceptance tests and upstream references |
-| [openapi.yaml](../packages/contracts/openapi.yaml) | Draft OpenAPI 3.1.0 contract for the application API |
-| [@webridge/contracts](../packages/contracts/src/index.ts) | TypeScript types and internal adapter interfaces with no runtime dependencies |
-| [compatibility.example.json](../configs/profiles/compatibility.example.json) | Example environment and capability records awaiting verification |
-| [validation_report.json](../reports/validation_report.json) | Static checks for the package, excluding real-client testing |
+| [Platform architecture](architecture.md) | Deployment plan, instance API proposal, automation levels L0–L3 and acceptance matrix T01–T34 |
+| [Worker startup guide](wechat-launch.zh-CN.md) | Linux verification plan and the existing Windows behavior |
+| [OpenAPI draft](../packages/contracts/openapi.yaml) | Session, operation and evidence endpoints. Instance management still needs a contract |
+| [TypeScript contracts](../packages/contracts/src/index.ts) | Adapter interfaces and capability names |
+| [Compatibility profile](../configs/profiles/compatibility.example.json) | Example environment and capability records awaiting verification |
+| [Validation report](../reports/validation_report.json) | Static checks for the contracts and examples |
 
 ## Integration
 
-Keep the design in the destination project's `docs` directory. Include both the OpenAPI file and the types in its shared contracts module. Reuse the existing identity system, approval service, and task queue. Implement the mock adapter and run contract tests before choosing a real adapter.
+Keep the platform in charge of identity, instance ownership, worker selection and task authorization. Web and MCP clients use the same application service. Resolve the worker and profile from the authorized instance when adapting the session API. Use trusted services for consent and `TaskGrant` issuance.
 
-The public API has no endpoint for issuing your own grants. Use trusted identity services for device pairing, consent, and `TaskGrant` issuance. Web and MCP clients must share the application service and its client-control logic.
+Record client versions, file digests, test evidence and license review results before enabling a capability. Verify login and Mini Program operations together on the same instance before relying on their combination. The example profile disables production execution.
 
-## Constraints
+## Local checks
 
-- Keep QR reads separate from refreshes. Never silently fall back to remote desktop or screenshot coordinates.
-- Check account and target generations before execution. Keep arbitrary JavaScript, raw CDP, and hook ports unavailable by default.
-- If a write's outcome is uncertain, preserve `UNKNOWN_EFFECT` and skip automatic retries.
-
-The design records an upstream source review. The package has undergone no integration tests with real WeChat clients, Docker, hooks, or WMPF. Static validation only checks consistency within the documentation and contracts.
-
-## Local type check
-
-From the repository root, install dependencies with `npm ci` and run both checks.
+Run these commands from the repository root.
 
 ```bash
+npm ci
 npm run check
+npm test
 npm run validate
 ```
 
-TypeScript checks development-time constraints. Validate API inputs against their schemas at runtime and enforce permissions and version checks inside the adapters.
+The static validation report covers schema examples, routes and profile consistency. Record real-client and container results separately against the architecture's acceptance matrix.
