@@ -21,7 +21,7 @@ import (
 )
 
 func TestInstanceConsole(t *testing.T) {
-	db, err := database.Open(":memory:", "mock")
+	db, err := database.NewDB(t.Context(), database.DBConfig{DSN: ":memory:"})
 	require.NoError(t, err)
 	defer db.Close()
 	runtime := mockcontainer.NewMockRuntime(t)
@@ -35,7 +35,7 @@ func TestInstanceConsole(t *testing.T) {
 		}
 		return container.State{}, nil
 	})
-	c := component.NewInstanceComponent(db, runtime)
+	c := component.NewInstanceComponent(database.NewInstanceStoreWithDB(db), database.NewOperationStoreWithDB(db), runtime)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); c.Run(ctx) }()
