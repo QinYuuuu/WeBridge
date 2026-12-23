@@ -13,6 +13,10 @@ try {
   page.setDefaultTimeout(real ? 40000 : 8000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error' && m.text().includes('Content Security Policy'))
+      errors.push('Browser blocked a resource. Check the content security policy.')
+  })
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
   async function check(name: string) {
     if (!real && process.env.SHOT_DIR)
@@ -55,12 +59,60 @@ try {
       assert.equal(await image.count(), 0)
       await page.getByText('可见登录二维码').waitFor()
       assert.equal(await image.count(), 1)
+      await click('接管操作')
+      await page
+        .locator('#toggle-control')
+        .filter({ hasText: /退出接管/ })
+        .or(page.locator('#control-error:visible'))
+        .waitFor()
+      assert(
+        await page.locator('#control-error').isHidden(),
+        await page.locator('#control-error').innerText(),
+      )
+      const canvas = page.locator('#desktop canvas')
+      await canvas.waitFor()
+      assert.equal(await image.count(), 0)
+      assert(await canvas.evaluate((c: HTMLCanvasElement) => c.width === 1280 && c.height === 720))
+      // A successful handshake alone can leave a blank canvas. Check for
+      // rendered light and dark pixels without exporting the login image.
+      await page.waitForFunction(() => {
+        const ctx = document.querySelector<HTMLCanvasElement>('#desktop canvas')?.getContext('2d')
+        if (!ctx) return false
+        const row = ctx.getImageData(540, 360, 200, 1).data
+        return row.some((v, i) => i % 4 === 0 && v > 180) && row.some((v, i) => i % 4 === 0 && v < 70)
+      })
+      await check('control-' + width)
+      await canvas.hover()
+      await page.keyboard.press('Shift')
+      if (width === 1280) {
+        await click('全屏')
+        await click('退出全屏')
+        const second = await browser.newPage()
+        try {
+          await second.goto(url)
+          const other = second.locator('article').filter({ hasText: name })
+          await other.getByRole('button', { name: '详情与登录' }).click()
+          await second.getByRole('button', { name: '开启预览' }).click()
+          await second.getByRole('button', { name: '接管操作' }).click()
+          await second.getByText(/已有页面接管/).waitFor()
+          await second.getByText('可见登录二维码').waitFor()
+          assert(await canvas.isVisible())
+        } finally {
+          await second.close()
+        }
+      }
+      await click('退出接管')
+      await page.getByText('可见登录二维码').waitFor()
+      assert.equal(await canvas.count(), 0)
+      await click('接管操作')
+      await page.getByRole('button', { name: '退出接管' }).waitFor()
       const closed = page.waitForResponse(
         (res) => res.request().method() === 'DELETE' && res.status() === 204,
       )
       await click('关闭预览')
       await closed
       assert.equal(await image.count(), 0)
+      assert.equal(await canvas.count(), 0)
     } else {
       await page.getByText(/WEBRIDGE_API_KEY/).waitFor()
       assert(await page.getByRole('button', { name: '开启预览' }).isDisabled())

@@ -2,6 +2,7 @@ package component
 
 import (
 	"context"
+	"io"
 	"log"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ type InstanceComponent interface {
 	OpenPreview(ctx context.Context, id, token, key string) (types.Preview, error)
 	PreviewFrame(ctx context.Context, id, preview, token string) (*types.PreviewFrame, error)
 	ClosePreview(id, preview, token string) error
+	OpenControl(ctx context.Context, id, preview, token string) (io.ReadWriteCloser, error)
 	Run(ctx context.Context)
 	Close() error
 }
@@ -86,6 +88,7 @@ func newInstanceComponent(path string, rt container.Runtime) (*instanceComponent
 }
 
 func (c *instanceComponentImpl) Close() error {
+	c.previews.closeAll()
 	return c.db.Close()
 }
 
@@ -192,6 +195,9 @@ func (c *instanceComponentImpl) reconcile(ctx context.Context, i *database.Insta
 	} // Leave unfinished work for startup reconciliation.
 	if i.Pending == "" && i.State == result.State && i.Boot == result.Boot && i.LastError == result.Fault {
 		return nil
+	}
+	if i.Boot != result.Boot || result.State != "RUNNING" {
+		c.previews.purge(i.PublicID)
 	}
 	if result.Boot != "" && result.Boot != i.Boot {
 		i.Generation++

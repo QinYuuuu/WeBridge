@@ -255,12 +255,33 @@ form .actions {
   flex-direction: column;
 }
 .stage {
+  position: relative;
   flex: 1;
   display: grid;
   place-items: center;
   min-height: 410px;
   background: #f1f6f4;
   text-align: center;
+}
+#desktop {
+  position: absolute;
+  inset: 0;
+}
+#desktop > div {
+  width: 100%;
+  height: 100%;
+}
+.viewer:fullscreen {
+  background: white;
+  border: none;
+  border-radius: 0;
+}
+.viewer:fullscreen .stage {
+  min-height: 0;
+}
+#control-error {
+  margin: 0;
+  padding: 0 16px 12px;
 }
 #image {
   max-width: 100%;
@@ -286,9 +307,18 @@ form .actions {
 }
 .viewer-bar {
   padding: 12px 16px;
+  flex-wrap: wrap;
   border-top: 1px solid var(--line);
   color: var(--teal);
   font-size: 14px;
+}
+.viewer-bar .actions {
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.viewer-bar button {
+  padding: 7px 12px;
 }
 dl {
   display: grid;
@@ -353,6 +383,10 @@ dd {
   }
   .viewer-bar {
     padding: 10px;
+    font-size: 13px;
+  }
+  .viewer-bar button {
+    padding: 6px 9px;
     font-size: 13px;
   }
   .workspace aside {

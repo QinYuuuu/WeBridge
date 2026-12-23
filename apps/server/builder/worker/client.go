@@ -25,6 +25,7 @@ type Client interface {
 	Health(context.Context) error
 	Status(context.Context) (types.WeChatStatus, error)
 	Frame(context.Context) (*types.PreviewFrame, error)
+	Control(context.Context) (io.ReadWriteCloser, error)
 }
 
 var (

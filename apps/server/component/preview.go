@@ -18,10 +18,11 @@ type previewGrant struct {
 	types.Preview
 	instance, boot, token, key string
 	last                       time.Time
+	control                    context.CancelFunc
 }
 
 func (p previewGrant) valid(now time.Time) bool {
-	return now.Before(p.ExpiresAt) && now.Before(p.last.Add(previewIdle))
+	return now.Before(p.ExpiresAt) && (p.control != nil || now.Before(p.last.Add(previewIdle)))
 }
 
 func (p previewGrant) matches(i types.Instance) bool {
@@ -33,13 +34,28 @@ type previewStore struct {
 	grants map[string]previewGrant
 }
 
+func (s *previewStore) revoke(id string) {
+	if stop := s.grants[id].control; stop != nil {
+		stop()
+	}
+	delete(s.grants, id)
+}
+
+func (s *previewStore) closeAll() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id := range s.grants {
+		s.revoke(id)
+	}
+}
+
 func (s *previewStore) purge(instance string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
 	for id, p := range s.grants {
 		if p.instance == instance || !p.valid(now) {
-			delete(s.grants, id)
+			s.revoke(id)
 		}
 	}
 }
@@ -100,8 +116,21 @@ func (c *instanceComponentImpl) ClosePreview(id, preview, token string) error {
 	if !ok || p.instance != id || p.token != token {
 		return types.ErrNotFound
 	}
-	delete(s.grants, preview)
+	s.revoke(preview)
 	return nil
+}
+
+func (c *instanceComponentImpl) previewInstance(ctx context.Context, p previewGrant) (types.Instance, error) {
+	row, err := c.instances.FindByPublicID(ctx, p.instance)
+	if err != nil {
+		return types.Instance{}, err
+	}
+	item := instanceDTO(*row)
+	if !p.matches(item) {
+		c.ClosePreview(p.instance, p.ID, p.token)
+		return types.Instance{}, types.ErrNotFound
+	}
+	return item, nil
 }
 
 func (c *instanceComponentImpl) PreviewFrame(ctx context.Context, id, preview, token string) (*types.PreviewFrame, error) {
@@ -109,14 +138,9 @@ func (c *instanceComponentImpl) PreviewFrame(ctx context.Context, id, preview, t
 	if err != nil {
 		return nil, err
 	}
-	row, err := c.instances.FindByPublicID(ctx, id)
+	item, err := c.previewInstance(ctx, p)
 	if err != nil {
 		return nil, err
-	}
-	item := instanceDTO(*row)
-	if !p.matches(item) {
-		c.ClosePreview(id, preview, token)
-		return nil, types.ErrNotFound
 	}
 	bounded, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
@@ -129,21 +153,21 @@ func (c *instanceComponentImpl) PreviewFrame(ctx context.Context, id, preview, t
 		return nil, workerFailure(bounded, err)
 	}
 
-	// A port may be rebound, or the user may stop or close during capture.
-	current, err := c.workerPort(bounded, item)
-	if err != nil || current != port {
-		return nil, workerFailure(bounded, worker.ErrUnavailable)
-	}
-	row, err = c.instances.FindByPublicID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if !p.matches(instanceDTO(*row)) {
-		c.ClosePreview(id, preview, token)
-		return nil, types.ErrNotFound
-	}
-	if _, err := c.previews.lookup(id, preview, token); err != nil {
+	if err := c.verifyPreview(bounded, p, item, port); err != nil {
 		return nil, err
 	}
 	return frame, nil
+}
+
+func (c *instanceComponentImpl) verifyPreview(ctx context.Context, p previewGrant, item types.Instance, port uint16) error {
+	// Re-check the binding after capture or connection setup, before sending data.
+	current, err := c.workerPort(ctx, item)
+	if err != nil || current != port {
+		return workerFailure(ctx, worker.ErrUnavailable)
+	}
+	if _, err := c.previewInstance(ctx, p); err != nil {
+		return err
+	}
+	_, err = c.previews.lookup(item.ID, p.ID, p.token)
+	return err
 }

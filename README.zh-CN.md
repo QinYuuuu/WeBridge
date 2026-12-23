@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-用浏览器管理实例，打开只读窗口预览，用手机微信扫码登录。[镜像](apps/worker/Dockerfile)在构建时安装 Linux 微信，启动时以普通用户在私有 Xvfb 显示中运行微信。原 Windows Node 服务和 `/local/*` 路由已移除。
+用浏览器管理实例，用手机微信扫码登录，按需接管实例的虚拟桌面。[镜像](apps/worker/Dockerfile)在构建时安装 Linux 微信，启动时以普通用户在私有 Xvfb 显示中运行微信。原 Windows Node 服务和 `/local/*` 路由已移除。
 
 ## 启动
 
@@ -37,9 +37,10 @@ docker run --rm --shm-size=256m webridge/wechat:local
 1. 创建并启动实例，选择「详情与登录」。检查微信进程及窗口状态。
 2. 点击「开启预览」。用手机微信扫描窗口中的登录码，在手机上核对设备并确认。登录后画面可能显示聊天内容。
 3. 等待微信主窗口出现，手动核对账号。预览按实际位置和前后顺序显示微信弹窗，以及能核实归属的小程序和内置浏览器窗口。勾选仅在本次预览中有效，不会更改服务端登录状态或授权。
-4. 点击「关闭预览」即可隐藏画面，微信继续运行。单次预览最长 10 分钟，空闲 90 秒失效。可重新开启。
+4. 如需点击弹窗、刷新二维码或操作小程序，点击「接管操作」。画面会切换到实例的完整虚拟桌面，鼠标和键盘操作直接生效。支持全屏，同一实例同时只允许一个页面接管。
+5. 点击「退出接管」恢复只读预览。关闭预览或详情也会释放接管，微信继续运行。单次预览含接管总计最长 10 分钟，未接管时连续 90 秒无请求会失效。
 
-识别到登录码只说明画面中存在对应二维码。扫码、过期、手机确认及账号身份以微信为准。预览无法点击窗口内的刷新按钮。若登录码过期且微信没有自动更新，可在确认无需保留容器内数据后停止再启动实例。
+识别到登录码只说明画面中存在对应二维码。扫码、过期、手机确认及账号身份以微信为准。旧镜像缺少 TigerVNC 时接管会失败，仍可使用原来的只读预览。更新控制中心和镜像后，新启动的容器才能使用接管。停止旧实例前请确认可以删除容器内数据。
 
 ## Worker HTTP
 
@@ -58,15 +59,16 @@ docker run --rm --shm-size=256m webridge/wechat:local
 | `GET /v1/operations/{id}` | 查询 `QUEUED`、`RUNNING`、`SUCCEEDED`、`FAILED` 或 `UNKNOWN_EFFECT` |
 | `POST /v1/instances/{id}/previews` | 提交 `{}`，返回 201、`preview_id`、`session_generation` 和 `expires_at` |
 | `GET /v1/instances/{id}/previews/{preview_id}/frame` | 返回不可缓存的 PNG，识别到登录码时附带 `X-WeBridge-Login-QR: visible` |
-| `DELETE /v1/instances/{id}/previews/{preview_id}` | 关闭该预览，返回 204 |
+| `GET /v1/instances/{id}/previews/{preview_id}/control` | 同源 WebSocket。首条文本消息发送该页面的预览令牌，随后以二进制转发 RFB |
+| `DELETE /v1/instances/{id}/previews/{preview_id}` | 释放接管并关闭该预览，返回 204 |
 
-三个预览请求必须带同一页面随机生成的 UUID 请求头 `X-Preview-Token`，只接受本机访问。该令牌仅隔离预览会话，能访问控制中心的程序仍可以自行创建新预览。
+创建、取帧和关闭预览必须带同一页面随机生成的 UUID 请求头 `X-Preview-Token`，只接受本机访问。该令牌仅隔离预览会话，能访问控制中心的程序仍可以自行创建预览并接管微信。请勿转发控制中心端口。
 
 POST 需要 `Content-Type: application/json` 和 16–200 字节的 `Idempotency-Key`。同一实例同一动作使用同一个键可查询原操作。创建时重复使用同一键但更改名称，或在已有操作执行时提交新操作，返回 409。结果不确定时先查看实例状态。
 
 ## 开发
 
-[路由](apps/server/api/router/) → [HTTP 处理](apps/server/api/handler/) → [业务组件](apps/server/component/) → [数据库](apps/server/builder/store/database/) 和 [容器接口](apps/server/builder/container/)。[Web](apps/web/) 编译进 Go 程序。新增后端需实现 `container.Runtime` 的 `Inspect`、`Start`、`Stop`。
+[路由](apps/server/api/router/) → [HTTP 处理](apps/server/api/handler/) → [业务组件](apps/server/component/) → [数据库](apps/server/builder/store/database/) 和 [容器接口](apps/server/builder/container/)。[Web](apps/web/) 和 noVNC 资源编译进 Go 程序。升级 noVNC 后，在仓库根目录运行 `npm ci` 和 `npm run build:novnc -w @webridge/web` 重新生成 `apps/web/vendor/` 中的脚本和许可文件。新增后端需实现 `container.Runtime` 的 `Inspect`、`Start`、`Stop`。
 
 ```sh
 go test ./...

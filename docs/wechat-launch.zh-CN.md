@@ -27,8 +27,9 @@ $frame.RawContentLength
 | `GET /health` | 免鉴权。X11 可连接且微信主进程存在时返回 200，否则返回 503 |
 | `GET /v1/wechat/status` | 返回 `display_ready`、`process_running`、`window_ready`、`login_state`。有可预览窗口时附带合成画面尺寸 `window.width` 和 `window.height` |
 | `GET /v1/wechat/frame` | 按需返回 `image/png`。没有可预览窗口、窗口切换或采集失败时返回 503，并发采集返回 429 |
+| `GET /v1/wechat/control` | 仅供控制中心使用。通过 `Upgrade: webridge-rfb` 升级到 RFB 字节流。已被接管时返回 409 |
 
-后两个接口只接受 `Authorization: Bearer <API_KEY>`。密钥缺失、错误或容器未配置密钥时返回 401。所有响应设置 `Cache-Control: no-store`。Worker 通过 X-Resource 核对窗口归属，使用 XComposite 单独采集各窗口，按 X11 的位置和叠放顺序合成一张 PNG。预览范围是这些窗口的外接矩形，窗口之间的空隙透明。弹窗会遮挡下方内容。小程序和内置浏览器的独立窗口还需核实可执行文件路径和与当前微信主进程的父子关系。窗口可见无法证明账号已登录，当前 `login_state` 始终为 `UNKNOWN`。画面可能包含二维码和聊天内容，请勿记录或保存。此接口仅供本机控制中心和开发验收使用。
+三个 `/v1/wechat/` 接口只接受 `Authorization: Bearer <API_KEY>`。密钥缺失、错误或容器未配置密钥时返回 401。普通 HTTP 响应设置 `Cache-Control: no-store`。Worker 通过 X-Resource 核对窗口归属，使用 XComposite 单独采集各窗口，按 X11 的位置和叠放顺序合成一张 PNG。预览范围是这些窗口的外接矩形，窗口之间的空隙透明。弹窗会遮挡下方内容。小程序和内置浏览器的独立窗口还需核实可执行文件路径和与当前微信主进程的父子关系。窗口可见无法证明账号已登录，当前 `login_state` 始终为 `UNKNOWN`。画面可能包含二维码和聊天内容，请勿记录或保存。此接口仅供本机控制中心和开发验收使用。
 
 ### 从控制中心查询
 
@@ -50,11 +51,17 @@ $frame.RawContentLength
 
 Windows 下，准备好本地镜像后，运行 `go test -tags wslc -run '^TestWSLCWorker$' -count=1 -v ./tests/integration`。测试会重新打开临时 SQLite 文件，验证待执行操作的恢复、微信状态、PNG、停止和重建。测试不会记录画面。
 
+### 人工接管
+
+默认继续轮询窗口 PNG。只有点击「接管操作」的页面才停止轮询并加载内嵌的 noVNC。浏览器向同源控制中心的 `/v1/instances/{id}/previews/{preview_id}/control` 建立 WebSocket，首条文本消息提交预览令牌。控制中心核对来源、实例、运行代次、端口和预览有效期，独占接管后双向转发二进制 RFB 数据。令牌不进 URL。没有平台用户鉴权，任何能连接控制中心的本机程序都可以创建自己的预览和接管。
+
+Worker 按需启动 `X0tigervnc` 共享已有 Xvfb。只监听私有目录内的 Unix 套接字，禁用 VNC TCP 端口和远端调整分辨率。人工接管会显示容器内整个虚拟桌面，可能包含弹窗和其他程序。只读预览不会自动升级。退出接管、关闭预览、停止实例或到期后，Worker 关闭连接并回收 TigerVNC。控制中心会检测失联的浏览器。
+
 ### 在浏览器中验证扫码入口
 
 按[扫码步骤](../README.zh-CN.md#从浏览器扫码)打开预览。浏览器只连接控制中心，控制中心对小窗口的 PNG 在内存中识别微信登录码，丢弃解码文本。提示只表示检测到登录码。微信未报告扫码进度、二维码有效期或账号信息，需在手机及预览中确认。采集过程中窗口发生变化时，页面移除旧帧并重试。
 
-`go test -tags "browser,wslc" -run '^TestWSLCPreview$' -count=1 -v ./tests/e2e` 使用临时数据库和本机镜像测试桌面、移动端宽度下的详情、扫码画面和关闭预览。真实容器测试禁用页面截图。该测试不执行手机确认，登录后的窗口切换和账号核对仍需人工验收。
+`go test -tags "browser,wslc" -run '^TestWSLCPreview$' -count=1 -v ./tests/e2e` 使用临时数据库和本机镜像测试桌面、移动端宽度下的详情、扫码画面、接管、返回只读和关闭预览，并在桌面宽度验证全屏和双页面互斥。真实容器测试禁用页面截图。该测试不执行手机确认，登录后的窗口切换和账号核对仍需人工验收。
 
 ## Linux 容器的启动顺序
 

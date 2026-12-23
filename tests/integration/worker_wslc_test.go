@@ -6,7 +6,10 @@ import (
 	"bytes"
 	"context"
 	"image/png"
+	"io"
 	"os"
+	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,7 +78,6 @@ func TestWSLCWorker(t *testing.T) {
 		}
 		preview, err := c.OpenPreview(ctx, instance.ID, token, uuid.NewString())
 		require.NoError(t, err)
-		oldPreview = preview.ID
 		require.EventuallyWithT(t, func(check *assert.CollectT) {
 			status, err := client.Status(ctx)
 			require.NoError(check, err)
@@ -88,6 +90,35 @@ func TestWSLCWorker(t *testing.T) {
 			require.EqualValues(check, status.Window.Width, cfg.Width)
 			require.EqualValues(check, status.Window.Height, cfg.Height)
 		}, 20*time.Second, 300*time.Millisecond)
+		// Only the temporary test container is inspected. No desktop pixels
+		// are read through VNC or written to disk.
+		containerID, _, _ := strings.Cut(state.BootID, "@")
+		checkVNC := func(want bool) {
+			t.Helper()
+			require.Eventually(t, func() bool {
+				out, err := exec.CommandContext(ctx, "wslc.exe", "exec", containerID,
+					"sh", "-c", "cat /proc/[0-9]*/comm").Output()
+				return err == nil && strings.Contains(string(out), "X0tigervnc") == want
+			}, 5*time.Second, 200*time.Millisecond)
+		}
+		checkVNC(false)
+		controlCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		t.Cleanup(cancel)
+		control, err := c.OpenControl(controlCtx, instance.ID, preview.ID, token)
+		require.NoError(t, err)
+		checkVNC(true)
+		header := make([]byte, 12)
+		_, err = io.ReadFull(control, header)
+		require.NoError(t, err)
+		require.Equal(t, "RFB 003.008\n", string(header))
+		_, err = client.Control(controlCtx)
+		require.ErrorIs(t, err, types.ErrBusy)
+		require.NoError(t, c.ClosePreview(instance.ID, preview.ID, token))
+		checkVNC(false)
+		require.NoError(t, control.Close())
+		preview, err = c.OpenPreview(ctx, instance.ID, token, uuid.NewString())
+		require.NoError(t, err)
+		oldPreview = preview.ID
 		stop, err := c.Submit(ctx, instance.ID, "stop", uuid.NewString())
 		require.NoError(t, err)
 		require.Equal(t, "SUCCEEDED", waitForOperation(t, c, stop.ID).Status)
