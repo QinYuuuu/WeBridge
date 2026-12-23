@@ -12,29 +12,41 @@ import (
 
 	mockcontainer "webridge/apps/server/_mocks/webridge/apps/server/builder/container"
 	"webridge/apps/server/builder/container"
+	"webridge/apps/server/builder/store/database"
 	"webridge/apps/server/common/config"
 	"webridge/apps/server/common/types"
 	"webridge/apps/server/component"
+	"webridge/apps/server/tests/internal/testutil"
 )
 
 func TestNewInstanceComponent(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "instances.db")
-	c, err := component.NewInstanceComponent(&config.Config{Runtime: "invalid", DBPath: path})
+	c, err := component.NewInstanceComponent(&config.Config{Runtime: "invalid"})
 	require.ErrorContains(t, err, "invalid runtime")
-	require.Nil(t, c)
-	require.NoFileExists(t, path)
-
-	c, err = component.NewInstanceComponent(&config.Config{Runtime: "wslc", DBPath: t.TempDir()})
-	require.Error(t, err)
 	require.Nil(t, c)
 
 	for _, mode := range []string{"wslc", "docker"} {
 		t.Run(mode, func(t *testing.T) {
-			c, err := component.NewInstanceComponent(&config.Config{Runtime: mode, DBPath: ":memory:"})
+			path := filepath.Join(t.TempDir(), "instances.db")
+			closeDB := testutil.InitDB(t, path)
+			c, err := component.NewInstanceComponent(&config.Config{Runtime: mode})
 			require.NoError(t, err)
-			defer c.Close()
-			_, err = c.Create(t.Context(), "key", "test")
+			item, err := c.Create(t.Context(), "key", "test")
 			require.NoError(t, err)
+			require.NoError(t, c.Close())
+
+			// Closing a component must leave the shared database available.
+			saved, err := database.NewInstanceStore().FindByPublicID(t.Context(), item.ID)
+			require.NoError(t, err)
+			require.Equal(t, item.Name, saved.Name)
+
+			closeDB()
+			testutil.InitDB(t, path)
+			reopened, err := component.NewInstanceComponent(&config.Config{Runtime: mode})
+			require.NoError(t, err)
+			defer reopened.Close()
+			got, err := reopened.Get(t.Context(), item.ID)
+			require.NoError(t, err)
+			require.Equal(t, item, got)
 		})
 	}
 }
@@ -65,8 +77,8 @@ func waitForOperation(t *testing.T, c component.Instance, id string) types.Opera
 func TestConcurrentSubmissionAndRecovery(t *testing.T) {
 	ctx := t.Context()
 	runtime := mockcontainer.NewMockRuntime(t)
-	c, err := component.NewTestInstanceComponent(runtime)
-	require.NoError(t, err)
+	testutil.InitDB(t, ":memory:")
+	c := component.NewInstanceComponentWithRuntime(runtime, "")
 	a, err := c.Create(ctx, "key", "alpha")
 	require.NoError(t, err)
 	b, err := c.Create(ctx, "key2", "beta")
@@ -100,8 +112,8 @@ func TestConcurrentSubmissionAndRecovery(t *testing.T) {
 func TestDeleteRecoveryAndReplay(t *testing.T) {
 	ctx := t.Context()
 	runtime := mockcontainer.NewMockRuntime(t)
-	c, err := component.NewTestInstanceComponent(runtime)
-	require.NoError(t, err)
+	testutil.InitDB(t, ":memory:")
+	c := component.NewInstanceComponentWithRuntime(runtime, "")
 	item, err := c.Create(ctx, "create", "alpha")
 	require.NoError(t, err)
 	op, err := c.Submit(ctx, item.ID, "delete", "key")
@@ -140,8 +152,8 @@ func TestDeleteRecoveryAndReplay(t *testing.T) {
 func TestFailedDeleteCanBeRetried(t *testing.T) {
 	ctx := t.Context()
 	runtime := mockcontainer.NewMockRuntime(t)
-	c, err := component.NewTestInstanceComponent(runtime)
-	require.NoError(t, err)
+	testutil.InitDB(t, ":memory:")
+	c := component.NewInstanceComponentWithRuntime(runtime, "")
 	item, err := c.Create(ctx, "create", "alpha")
 	require.NoError(t, err)
 	op, err := c.Submit(ctx, item.ID, "delete", "first")

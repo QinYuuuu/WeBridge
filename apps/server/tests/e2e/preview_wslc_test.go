@@ -11,8 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"webridge/apps/server/builder/container"
+	"webridge/apps/server/builder/store/database"
 	"webridge/apps/server/common/config"
 	"webridge/apps/server/component"
+	"webridge/apps/server/tests/internal/testutil"
 )
 
 // Never capture browser screenshots of a real login window.
@@ -20,20 +22,20 @@ func TestWSLCPreview(t *testing.T) {
 	t.Setenv("SHOT_DIR", "")
 	path := t.TempDir() + "/browser.db"
 	cfg := &config.Config{Runtime: "wslc", DBPath: path, WorkerAPIKey: uuid.NewString()}
+	closeDB := testutil.InitDB(t, path)
 	c, err := component.NewInstanceComponent(cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		// runBrowser closes its controller even on failure.
-		db, err := component.NewInstanceComponent(cfg)
-		require.NoError(t, err)
-		defer db.Close()
+		closeDB()
+		testutil.InitDB(t, path)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		items, err := db.List(ctx)
+		items, err := database.NewInstanceStore().List(ctx)
 		require.NoError(t, err)
 		rt := container.NewWSLC(cfg.WorkerAPIKey)
 		for _, item := range items {
-			require.NoError(t, rt.Remove(ctx, container.Spec{InstanceID: item.ID}))
+			require.NoError(t, rt.Remove(ctx, container.Spec{InstanceID: item.PublicID}))
 		}
 		if !t.Failed() {
 			require.Empty(t, items, "deleted instances must stay hidden after reopening the database")

@@ -10,6 +10,12 @@ import (
 	"webridge/apps/server/builder/store/database/migrations"
 )
 
+func TestInitDBRejectsDirectory(t *testing.T) {
+	previous := database.GetDB()
+	require.Error(t, database.InitDB(database.DBConfig{DSN: t.TempDir()}))
+	require.Same(t, previous, database.GetDB())
+}
+
 func TestAutoIncrementIDsAndReopen(t *testing.T) {
 	ctx := t.Context()
 	config := database.DBConfig{DSN: filepath.Join(t.TempDir(), "instances.db")}
