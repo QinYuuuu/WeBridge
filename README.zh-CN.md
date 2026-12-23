@@ -2,11 +2,11 @@
 
 [English](README.md) | **简体中文**
 
-用浏览器创建、查看、启动和停止实例。[镜像](apps/worker/Dockerfile)在构建时安装 Linux 微信，启动时以普通用户在私有 Xvfb 显示中运行微信。**控制台暂不支持扫码登录和画面预览。** 原 Windows Node 服务和 `/local/*` 路由已移除。
+用浏览器管理实例，打开只读窗口预览，用手机微信扫码登录。[镜像](apps/worker/Dockerfile)在构建时安装 Linux 微信，启动时以普通用户在私有 Xvfb 显示中运行微信。原 Windows Node 服务和 `/local/*` 路由已移除。
 
 ## 启动
 
-使用 [go.mod](go.mod) 指定的 Go 工具链和 [WSL 自带的 `wslc.exe`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container)。其他平台默认选择的 Docker 后端目前仅为占位实现。在 Windows 上用 PowerShell 进入仓库根目录，运行以下命令。
+使用 [go.mod](go.mod) 指定的 Go 工具链和 [WSL 自带的 `wslc.exe`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container)。其他平台默认选择的 Docker 后端目前仅为占位实现。首次配置时，参考 [config.example.toml](config.example.toml) 在仓库根目录的 `config.toml` 顶层设置 `WEBRIDGE_API_KEY`，填入私有随机字符串，放在所有 `[表名]` 之前。然后在仓库根目录运行以下命令。
 
 ```powershell
 wslc build -f apps/worker/Dockerfile -t webridge/wechat:local .
@@ -32,11 +32,20 @@ docker run --rm --shm-size=256m webridge/wechat:local
 - 新容器不挂载数据卷。**停止实例会删除容器及其中的微信数据**，下次启动会创建全新的微信环境。退出控制中心不会停止容器。
 - `db_path` 留空时，WSLC 使用 `.webridge/instances-wslc.db`。每套数据使用一个控制中心进程。启动时会核对实例记录和容器身份，恢复未完成的启停请求。
 
+## 从浏览器扫码
+
+1. 创建并启动实例，选择「详情与登录」。检查微信进程及窗口状态。
+2. 点击「开启预览」。用手机微信扫描窗口中的登录码，在手机上核对设备并确认。登录后画面可能显示聊天内容。
+3. 等待微信主窗口出现，手动核对账号。勾选仅在本次预览中有效，不会更改服务端登录状态或授权。
+4. 点击「关闭预览」即可隐藏画面，微信继续运行。单次预览最长 10 分钟，空闲 90 秒失效。可重新开启。
+
+识别到登录码只说明画面中存在对应二维码。扫码、过期、手机确认及账号身份以微信为准。预览无法点击窗口内的刷新按钮。若登录码过期且微信没有自动更新，可在确认无需保留容器内数据后停止再启动实例。
+
 ## Worker HTTP
 
-在启动控制中心前设置环境变量 `WEBRIDGE_API_KEY`。WSLC 将同一个密钥传给新容器，并把容器端口 `18080` 映射到 `127.0.0.1` 的随机端口。未设置时不发布端口，只有容器内的健康检查可用。重启控制中心不会更新旧容器的密钥。
+控制中心只读取 `config.toml` 的 `WEBRIDGE_API_KEY`，忽略宿主机同名环境变量。WSLC 将密钥传给新容器，并把容器端口 `18080` 映射到 `127.0.0.1` 的随机端口。留空时不发布端口，只有容器内的健康检查可用。旧容器保留原密钥，重启控制中心后要继续预览它们，请保留原值。不要提交本机配置文件。
 
-[Server 客户端](apps/server/builder/worker/client.go)通过 WSLC 自动查找当前容器的回环端口。查询运行中实例的详情时，控制中心使用 `Authorization: Bearer <API_KEY>` 获取实时微信状态。成功时响应包含 `wechat`，失败时包含 `worker_error`，不改变实例启停结果。未配置密钥时跳过查询。实例列表不逐个请求 Worker。控制中心暂不对外提供画面接口。详见[调用示例和返回码](docs/wechat-launch.zh-CN.md#worker-http)。
+[Server 客户端](apps/server/builder/worker/client.go)通过 WSLC 自动查找当前容器的回环端口。查询运行中实例的详情时，控制中心使用 `Authorization: Bearer <API_KEY>` 获取实时微信状态。成功时响应包含 `wechat`，失败时包含 `worker_error`，不改变实例启停结果。未配置密钥时跳过查询并禁用预览。实例列表不逐个请求 Worker。详见[调用示例和返回码](docs/wechat-launch.zh-CN.md#worker-http)。
 
 ## 接口
 
@@ -47,6 +56,11 @@ docker run --rm --shm-size=256m webridge/wechat:local
 | `GET /v1/instances/{id}` | 返回期望状态、实际状态、运行代次、最近错误和可用的微信状态 |
 | `POST /v1/instances/{id}/start`、`POST /v1/instances/{id}/stop` | 提交 `{}`，返回 202、操作记录和查询地址 `Location` |
 | `GET /v1/operations/{id}` | 查询 `QUEUED`、`RUNNING`、`SUCCEEDED`、`FAILED` 或 `UNKNOWN_EFFECT` |
+| `POST /v1/instances/{id}/previews` | 提交 `{}`，返回 201、`preview_id`、`session_generation` 和 `expires_at` |
+| `GET /v1/instances/{id}/previews/{preview_id}/frame` | 返回不可缓存的 PNG，识别到登录码时附带 `X-WeBridge-Login-QR: visible` |
+| `DELETE /v1/instances/{id}/previews/{preview_id}` | 关闭该预览，返回 204 |
+
+三个预览请求必须带同一页面随机生成的 UUID 请求头 `X-Preview-Token`，只接受本机访问。该令牌仅隔离预览会话，能访问控制中心的程序仍可以自行创建新预览。
 
 POST 需要 `Content-Type: application/json` 和 16–200 字节的 `Idempotency-Key`。同一实例同一动作使用同一个键可查询原操作。创建时重复使用同一键但更改名称，或在已有操作执行时提交新操作，返回 409。结果不确定时先查看实例状态。
 

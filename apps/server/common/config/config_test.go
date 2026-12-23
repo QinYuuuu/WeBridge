@@ -11,6 +11,7 @@ import (
 func TestLoad(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("PORT", "4567")
+	t.Setenv("WEBRIDGE_API_KEY", "ignored-host-key")
 	cfg, err := Load()
 	require.NoError(t, err)
 	want := "docker"
@@ -22,6 +23,7 @@ func TestLoad(t *testing.T) {
 	const data = `port = 8080
 runtime = "wslc"
 db_path = "data/test.db"
+WEBRIDGE_API_KEY = "  test-key  "
 
 [wechat.windows]
 path = "legacy"
@@ -29,12 +31,12 @@ path = "legacy"
 	require.NoError(t, os.WriteFile("config.toml", []byte(data), 0600))
 	cfg, err = Load()
 	require.NoError(t, err)
-	require.Equal(t, &Config{Port: 8080, Runtime: "wslc", DBPath: "data/test.db"}, cfg)
+	require.Equal(t, &Config{Port: 8080, Runtime: "wslc", DBPath: "data/test.db", WorkerAPIKey: "test-key"}, cfg)
 }
 
 func TestInvalidConfig(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, data := range []string{"port = -1", "port = 65536", "port = '8080'", "runtime = ["} {
+	for _, data := range []string{"port = -1", "port = 65536", "port = '8080'", "runtime = [", "WEBRIDGE_API_KEY = 123", `WEBRIDGE_API_KEY = "a\nb"`} {
 		require.NoError(t, os.WriteFile("config.toml", []byte(data), 0600))
 		_, err := Load()
 		require.ErrorContains(t, err, "config.toml", data)

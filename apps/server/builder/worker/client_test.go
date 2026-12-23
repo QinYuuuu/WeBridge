@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/makiuchi-d/gozxing"
+	"github.com/makiuchi-d/gozxing/qrcode"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -57,7 +59,22 @@ func TestClient(t *testing.T) {
 	require.Equal(t, uint16(3), s.Window.Height)
 	frame, err := c.Frame(t.Context())
 	require.NoError(t, err)
-	require.Equal(t, buf.Bytes(), frame)
+	require.Equal(t, buf.Bytes(), frame.PNG)
+	require.False(t, frame.LoginQR)
+}
+
+func TestLoginQRHint(t *testing.T) {
+	for payload, expected := range map[string]bool{
+		"http://weixin.qq.com/x/test":    true,
+		"https://weixin.qq.com/x/test":   true,
+		"http://weixin.qq.com/x/":        false,
+		"http://weixin.qq.com/other":     false,
+		"https://example.invalid/x/test": false,
+	} {
+		img, err := qrcode.NewQRCodeWriter().EncodeWithoutHint(payload, gozxing.BarcodeFormat_QR_CODE, 200, 200)
+		require.NoError(t, err)
+		require.Equal(t, expected, hasLoginQR(img))
+	}
 }
 
 func TestClientRejectsBadResponses(t *testing.T) {

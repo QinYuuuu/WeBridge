@@ -67,6 +67,54 @@ func (_c *MockInstanceComponent_Close_Call) RunAndReturn(run func() error) *Mock
 	return _c
 }
 
+// ClosePreview provides a mock function with given fields: id, preview, token
+func (_m *MockInstanceComponent) ClosePreview(id string, preview string, token string) error {
+	ret := _m.Called(id, preview, token)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ClosePreview")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(string, string, string) error); ok {
+		r0 = rf(id, preview, token)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockInstanceComponent_ClosePreview_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ClosePreview'
+type MockInstanceComponent_ClosePreview_Call struct {
+	*mock.Call
+}
+
+// ClosePreview is a helper method to define mock.On call
+//   - id string
+//   - preview string
+//   - token string
+func (_e *MockInstanceComponent_Expecter) ClosePreview(id interface{}, preview interface{}, token interface{}) *MockInstanceComponent_ClosePreview_Call {
+	return &MockInstanceComponent_ClosePreview_Call{Call: _e.mock.On("ClosePreview", id, preview, token)}
+}
+
+func (_c *MockInstanceComponent_ClosePreview_Call) Run(run func(id string, preview string, token string)) *MockInstanceComponent_ClosePreview_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(string), args[1].(string), args[2].(string))
+	})
+	return _c
+}
+
+func (_c *MockInstanceComponent_ClosePreview_Call) Return(_a0 error) *MockInstanceComponent_ClosePreview_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockInstanceComponent_ClosePreview_Call) RunAndReturn(run func(string, string, string) error) *MockInstanceComponent_ClosePreview_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Create provides a mock function with given fields: ctx, key, name
 func (_m *MockInstanceComponent) Create(ctx context.Context, key string, name string) (types.Instance, error) {
 	ret := _m.Called(ctx, key, name)
@@ -240,6 +288,65 @@ func (_c *MockInstanceComponent_List_Call) RunAndReturn(run func(context.Context
 	return _c
 }
 
+// OpenPreview provides a mock function with given fields: ctx, id, token, key
+func (_m *MockInstanceComponent) OpenPreview(ctx context.Context, id string, token string, key string) (types.Preview, error) {
+	ret := _m.Called(ctx, id, token, key)
+
+	if len(ret) == 0 {
+		panic("no return value specified for OpenPreview")
+	}
+
+	var r0 types.Preview
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (types.Preview, error)); ok {
+		return rf(ctx, id, token, key)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) types.Preview); ok {
+		r0 = rf(ctx, id, token, key)
+	} else {
+		r0 = ret.Get(0).(types.Preview)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, string) error); ok {
+		r1 = rf(ctx, id, token, key)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockInstanceComponent_OpenPreview_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OpenPreview'
+type MockInstanceComponent_OpenPreview_Call struct {
+	*mock.Call
+}
+
+// OpenPreview is a helper method to define mock.On call
+//   - ctx context.Context
+//   - id string
+//   - token string
+//   - key string
+func (_e *MockInstanceComponent_Expecter) OpenPreview(ctx interface{}, id interface{}, token interface{}, key interface{}) *MockInstanceComponent_OpenPreview_Call {
+	return &MockInstanceComponent_OpenPreview_Call{Call: _e.mock.On("OpenPreview", ctx, id, token, key)}
+}
+
+func (_c *MockInstanceComponent_OpenPreview_Call) Run(run func(ctx context.Context, id string, token string, key string)) *MockInstanceComponent_OpenPreview_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(string), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockInstanceComponent_OpenPreview_Call) Return(_a0 types.Preview, _a1 error) *MockInstanceComponent_OpenPreview_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockInstanceComponent_OpenPreview_Call) RunAndReturn(run func(context.Context, string, string, string) (types.Preview, error)) *MockInstanceComponent_OpenPreview_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Operation provides a mock function with given fields: ctx, id
 func (_m *MockInstanceComponent) Operation(ctx context.Context, id string) (types.Operation, error) {
 	ret := _m.Called(ctx, id)
@@ -293,6 +400,67 @@ func (_c *MockInstanceComponent_Operation_Call) Return(_a0 types.Operation, _a1 
 }
 
 func (_c *MockInstanceComponent_Operation_Call) RunAndReturn(run func(context.Context, string) (types.Operation, error)) *MockInstanceComponent_Operation_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PreviewFrame provides a mock function with given fields: ctx, id, preview, token
+func (_m *MockInstanceComponent) PreviewFrame(ctx context.Context, id string, preview string, token string) (*types.PreviewFrame, error) {
+	ret := _m.Called(ctx, id, preview, token)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PreviewFrame")
+	}
+
+	var r0 *types.PreviewFrame
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*types.PreviewFrame, error)); ok {
+		return rf(ctx, id, preview, token)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *types.PreviewFrame); ok {
+		r0 = rf(ctx, id, preview, token)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*types.PreviewFrame)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, string) error); ok {
+		r1 = rf(ctx, id, preview, token)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockInstanceComponent_PreviewFrame_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PreviewFrame'
+type MockInstanceComponent_PreviewFrame_Call struct {
+	*mock.Call
+}
+
+// PreviewFrame is a helper method to define mock.On call
+//   - ctx context.Context
+//   - id string
+//   - preview string
+//   - token string
+func (_e *MockInstanceComponent_Expecter) PreviewFrame(ctx interface{}, id interface{}, preview interface{}, token interface{}) *MockInstanceComponent_PreviewFrame_Call {
+	return &MockInstanceComponent_PreviewFrame_Call{Call: _e.mock.On("PreviewFrame", ctx, id, preview, token)}
+}
+
+func (_c *MockInstanceComponent_PreviewFrame_Call) Run(run func(ctx context.Context, id string, preview string, token string)) *MockInstanceComponent_PreviewFrame_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(string), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *MockInstanceComponent_PreviewFrame_Call) Return(_a0 *types.PreviewFrame, _a1 error) *MockInstanceComponent_PreviewFrame_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockInstanceComponent_PreviewFrame_Call) RunAndReturn(run func(context.Context, string, string, string) (*types.PreviewFrame, error)) *MockInstanceComponent_PreviewFrame_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -16,11 +16,19 @@ func workerReady(i types.Instance) bool {
 
 // Never use a port from a previous start or from a caller-supplied address.
 func (c *instanceComponentImpl) workerClient(ctx context.Context, i types.Instance) (worker.Client, error) {
+	port, err := c.workerPort(ctx, i)
+	if err != nil {
+		return nil, err
+	}
+	return c.clientForPort(port), nil
+}
+
+func (c *instanceComponentImpl) workerPort(ctx context.Context, i types.Instance) (uint16, error) {
 	state, err := c.runtime.Inspect(ctx, container.Spec{InstanceID: i.ID})
 	if err != nil || !state.Exists || !state.Running || !state.Ready || state.BootID != i.Boot || state.WorkerPort == 0 {
-		return nil, worker.ErrUnavailable
+		return 0, worker.ErrUnavailable
 	}
-	return c.clientForPort(state.WorkerPort), nil
+	return state.WorkerPort, nil
 }
 
 // Status is a live observation only. A failed read must not change the
@@ -42,16 +50,22 @@ func (c *instanceComponentImpl) withWorkerStatus(ctx context.Context, item types
 	if current.Boot != item.Boot || current.Generation != item.Generation || !workerReady(current) {
 		return current, nil
 	}
-	switch {
-	case err == nil:
+	if err == nil {
 		current.WeChat = &status
 		current.Login = status.LoginState
-	case errors.Is(err, context.DeadlineExceeded), errors.Is(bounded.Err(), context.DeadlineExceeded):
-		current.WorkerError = "WORKER_TIMEOUT"
-	case err == worker.ErrUnauthorized, err == worker.ErrInvalidResponse, err == worker.ErrBusy:
-		current.WorkerError = err.Error()
-	default:
-		current.WorkerError = worker.ErrUnavailable.Error()
+	} else {
+		current.WorkerError = workerFailure(bounded, err).Error()
 	}
 	return current, nil
+}
+
+func workerFailure(bounded context.Context, err error) error {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(bounded.Err(), context.DeadlineExceeded):
+		return types.ErrWorkerTimeout
+	case err == worker.ErrUnauthorized, err == worker.ErrInvalidResponse, err == worker.ErrBusy, err == worker.ErrFrameUnavailable:
+		return err
+	default:
+		return worker.ErrUnavailable
+	}
 }

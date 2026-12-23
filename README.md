@@ -2,11 +2,11 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Create, inspect, start and stop isolated instances in a browser. The [Dockerfile](apps/worker/Dockerfile) installs WeChat for Linux at build time. Each container starts WeChat as a non-root user on a private Xvfb display. **WeChat sign-in and preview are pending.** The previous Windows Node service and its `/local/*` endpoints have been retired.
+Manage isolated instances and preview the WeChat window in a browser. The [Dockerfile](apps/worker/Dockerfile) installs WeChat for Linux at build time. Each container starts WeChat as a non-root user on a private Xvfb display. The previous Windows Node service and its `/local/*` endpoints have been retired.
 
 ## Run locally
 
-Use the Go toolchain in [go.mod](go.mod) and the [native WSLC CLI](https://learn.microsoft.com/en-us/windows/wsl/wsl-container) on Windows. The Docker backend selected by default on other platforms is a placeholder. Run these commands from the repository root in PowerShell.
+Use the Go toolchain in [go.mod](go.mod) and the [native WSLC CLI](https://learn.microsoft.com/en-us/windows/wsl/wsl-container) on Windows. The Docker backend selected by default on other platforms is a placeholder. Set `WEBRIDGE_API_KEY` to a private random string at the top of `config.toml` before any table headers. See [config.example.toml](config.example.toml). Run these commands from the repository root in PowerShell.
 
 ```powershell
 wslc build -f apps/worker/Dockerfile -t webridge/wechat:local .
@@ -34,11 +34,15 @@ Use a single server process per SQLite file. When `db_path` is empty, WSLC uses 
 
 ## Worker HTTP
 
-Set `WEBRIDGE_API_KEY` before starting the control center. WSLC passes this shared key to new containers and maps port `18080` to a random port on `127.0.0.1`. Find the port with `wslc container ls`. Existing containers retain their original settings. Without a key, WSLC publishes no port and only the internal health check is available.
+The control center reads `WEBRIDGE_API_KEY` exclusively from `config.toml` and ignores the host environment variable. WSLC passes this shared key to new containers and maps port `18080` to a random port on `127.0.0.1`. Find the port with `wslc container ls`. Existing containers retain their original settings. Without a key, WSLC publishes no port and only the internal health check is available.
 
 `GET /health` checks X11 and the WeChat process. Send `Authorization: Bearer <API_KEY>` for `GET /v1/wechat/status` (JSON) and `GET /v1/wechat/frame` (PNG). The worker captures only a single verified WeChat window. A frame may contain a sign-in code or private conversations. Keep it in memory. This key protects only the worker endpoints. The control center still has no authentication.
 
-The [server client](apps/server/builder/worker/client.go) discovers the current WSLC loopback port when reading a running instance with a configured key. `GET /v1/instances/{id}` includes a live `wechat` object or a separate `worker_error`. List requests skip Worker calls. The control center does not expose a frame endpoint.
+The [server client](apps/server/builder/worker/client.go) discovers the current WSLC loopback port when reading a running instance with a configured key. `GET /v1/instances/{id}` includes a live `wechat` object or a separate `worker_error`. List requests skip Worker calls. Keep the same key when restarting the server with running containers.
+
+Open **详情与登录 → 开启预览** on a running instance. Scan the code using WeChat and confirm on your phone. The read-only preview may show private conversations. Check the account yourself. The checkbox is local to the preview. QR detection cannot confirm sign-in or expiry. Closing the preview leaves WeChat running.
+
+Use a random per-page UUID in `X-Preview-Token` for all three preview requests. POST `{}` to `/v1/instances/{id}/previews` with an idempotency key. GET `/v1/instances/{id}/previews/{preview_id}/frame` for a non-cacheable PNG. DELETE `/v1/instances/{id}/previews/{preview_id}` to close it. A preview expires after 10 minutes or 90 seconds idle. Any local client can start its own preview.
 
 ## API
 

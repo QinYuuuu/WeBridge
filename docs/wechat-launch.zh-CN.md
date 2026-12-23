@@ -4,22 +4,21 @@
 
 ## Worker HTTP
 
-在仓库根目录构建镜像。以下 PowerShell 示例在当前终端生成一次 API Key，供新实例共用。已有密钥时跳过赋值。
+在仓库根目录的 `config.toml` 顶层填入私有随机字符串作为 `WEBRIDGE_API_KEY`，参考 [config.example.toml](../config.example.toml)。控制中心只从该文件读取密钥，启动新容器时通过 WSLC 将它注入容器内的同名环境变量。已有镜像时可跳过构建。
 
 ```powershell
 wslc build -f apps/worker/Dockerfile -t webridge/wechat:local .
-$env:WEBRIDGE_API_KEY = [guid]::NewGuid().ToString('N')
 go run ./apps/server
 ```
 
-从控制台启动实例。在能读取同一密钥的终端中调用 Worker。用 `wslc container ls` 查看端口映射，将示例端口换成本机端口。也可直接从密钥管理工具向两个终端注入同一环境变量。
+从控制台启动实例。日常使用直接打开浏览器预览即可。若需单独测试 Worker，用 `wslc container ls` 查看端口映射，将示例端口换成本机端口，在 PowerShell 7 的提示中输入配置文件中的密钥。
 
 ```powershell
 $base = 'http://127.0.0.1:62151'
-$headers = @{ Authorization = "Bearer $env:WEBRIDGE_API_KEY" }
+$token = Read-Host 'Worker API Key' -AsSecureString
 Invoke-RestMethod "$base/health"
-Invoke-RestMethod "$base/v1/wechat/status" -Headers $headers
-$frame = Invoke-WebRequest "$base/v1/wechat/frame" -Headers $headers
+Invoke-RestMethod "$base/v1/wechat/status" -Authentication Bearer -Token $token -AllowUnencryptedAuthentication
+$frame = Invoke-WebRequest "$base/v1/wechat/frame" -Authentication Bearer -Token $token -AllowUnencryptedAuthentication
 $frame.RawContentLength
 ```
 
@@ -50,6 +49,12 @@ $frame.RawContentLength
 查询失败时保留实例的生命周期状态，另用 `worker_error` 报告 `WORKER_UNAVAILABLE`（核对容器和端口）、`WORKER_UNAUTHORIZED`（核对密钥）、`WORKER_TIMEOUT` 或 `WORKER_INVALID_RESPONSE`。实例停止、正在启停或控制中心未设置密钥时不查询。控制中心不会把密钥或 Worker 端口返回给浏览器。
 
 Windows 下，准备好本地镜像后，运行 `go test -tags wslc -run '^TestWSLCWorker$' -count=1 -v ./tests/integration`。测试会重新打开临时 SQLite 文件，验证待执行操作的恢复、微信状态、PNG、停止和重建。测试不会记录画面。
+
+### 在浏览器中验证扫码入口
+
+按[扫码步骤](../README.zh-CN.md#从浏览器扫码)打开预览。浏览器只连接控制中心，控制中心对小窗口的 PNG 在内存中识别微信登录码，丢弃解码文本。提示只表示检测到登录码。微信未报告扫码进度、二维码有效期或账号信息，需在手机及预览中确认。窗口暂时无法唯一定位时，页面移除旧帧并重试。
+
+`go test -tags "browser,wslc" -run '^TestWSLCPreview$' -count=1 -v ./tests/e2e` 使用临时数据库和本机镜像测试桌面、移动端宽度下的详情、扫码画面和关闭预览。真实容器测试禁用页面截图。该测试不执行手机确认，登录后的窗口切换和账号核对仍需人工验收。
 
 ## Linux 容器的启动顺序
 

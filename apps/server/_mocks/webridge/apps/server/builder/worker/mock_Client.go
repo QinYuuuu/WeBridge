@@ -23,23 +23,23 @@ func (_m *MockClient) EXPECT() *MockClient_Expecter {
 }
 
 // Frame provides a mock function with given fields: _a0
-func (_m *MockClient) Frame(_a0 context.Context) ([]byte, error) {
+func (_m *MockClient) Frame(_a0 context.Context) (*types.PreviewFrame, error) {
 	ret := _m.Called(_a0)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Frame")
 	}
 
-	var r0 []byte
+	var r0 *types.PreviewFrame
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context) ([]byte, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context) (*types.PreviewFrame, error)); ok {
 		return rf(_a0)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context) []byte); ok {
+	if rf, ok := ret.Get(0).(func(context.Context) *types.PreviewFrame); ok {
 		r0 = rf(_a0)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]byte)
+			r0 = ret.Get(0).(*types.PreviewFrame)
 		}
 	}
 
@@ -70,12 +70,12 @@ func (_c *MockClient_Frame_Call) Run(run func(_a0 context.Context)) *MockClient_
 	return _c
 }
 
-func (_c *MockClient_Frame_Call) Return(_a0 []byte, _a1 error) *MockClient_Frame_Call {
+func (_c *MockClient_Frame_Call) Return(_a0 *types.PreviewFrame, _a1 error) *MockClient_Frame_Call {
 	_c.Call.Return(_a0, _a1)
 	return _c
 }
 
-func (_c *MockClient_Frame_Call) RunAndReturn(run func(context.Context) ([]byte, error)) *MockClient_Frame_Call {
+func (_c *MockClient_Frame_Call) RunAndReturn(run func(context.Context) (*types.PreviewFrame, error)) *MockClient_Frame_Call {
 	_c.Call.Return(run)
 	return _c
 }
