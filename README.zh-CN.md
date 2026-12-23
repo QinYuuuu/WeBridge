@@ -12,7 +12,7 @@
 go run ./apps/server
 ```
 
-打开[实例管理页](http://127.0.0.1:3780)，点击 **构建 Worker 镜像**，填写容器端口（例如 `23100`），点击 **开始构建**。可以关闭弹窗，稍后点击 **查看构建进度** 查看日志。已有带端口标签的 `webridge/wechat:local` 镜像时可直接启动实例。
+打开[实例管理页](http://127.0.0.1:3780)，点击 **构建 Worker 镜像**，再点击 **开始构建**。可以关闭弹窗，稍后点击 **查看构建进度** 查看日志。已有带端口标签的 `webridge/wechat:local` 镜像时可直接启动实例。
 
 网页构建全程使用本地资源。Server 用 Go 交叉编译 Linux amd64 Worker，再由 WSLC 将二进制文件加入 `localhost/webridge/wechat:runtime`，生成 `webridge/wechat:local`。缺少基础镜像或 Go 模块缓存时会报错，不会从 Docker Hub 拉取镜像。
 
@@ -39,7 +39,7 @@ go run ./apps/server
 
 ## Worker HTTP
 
-控制中心只读取 `config.toml` 的 `WEBRIDGE_API_KEY`，忽略宿主机同名环境变量。WSLC 将密钥传给新容器，并把构建时指定的容器端口映射到 `127.0.0.1` 的随机端口。留空时不发布端口，只有容器内的健康检查可用。旧容器保留原密钥，重启控制中心后要继续预览它们，请保留原值。不要提交本机配置文件。
+控制中心只读取 `config.toml` 的 `WEBRIDGE_API_KEY`，忽略宿主机同名环境变量。WSLC 将密钥传给新容器，并将每个容器内固定的 `23100` 端口映射到 `127.0.0.1` 的随机端口。密钥留空时不发布端口，只有容器内的健康检查可用。旧容器保留原密钥，重启控制中心后要继续预览它们，请保留原值。不要提交本机配置文件。
 
 [Server 客户端](apps/server/builder/worker/client.go)通过 WSLC 自动查找当前容器的回环端口。查询运行中实例的详情时，控制中心使用 `Authorization: Bearer <API_KEY>` 获取实时微信状态。成功时响应包含 `wechat`，失败时包含 `worker_error`，不改变实例启停结果。未配置密钥时跳过查询并禁用预览。实例列表不逐个请求 Worker。详见[调用示例和返回码](docs/wechat-launch.zh-CN.md#worker-http)。
 
@@ -47,7 +47,7 @@ go run ./apps/server
 
 | 请求 | 行为 |
 | --- | --- |
-| `POST /v1/worker-image/build` | 仅支持 WSLC。提交 `{"port":23100}`，端口范围 1–65535，返回 202。已有构建进行时返回该任务的状态和实际端口 |
+| `POST /v1/worker-image/build` | 仅支持 WSLC。提交 `{}` 启动构建，已有构建进行时复用该任务。返回 202 和构建状态、日志 |
 | `GET /v1/worker-image/build` | 返回最近一次构建状态和最后 16 KiB 日志。启动下一次构建或重启服务时清空 |
 | `POST /v1/instances` | 提交 `{"name":"测试实例"}` 或 `{}`，返回 201 和实例信息。名称最长 64 个字符 |
 | `GET /v1/instances` | 返回 `runtime` 和 `items` |

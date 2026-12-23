@@ -20,7 +20,7 @@ wslc build -f apps/worker/Dockerfile.base -t localhost/webridge/wechat:runtime .
 go run ./apps/server
 ```
 
-打开控制台的 **构建 Worker 镜像**，填写容器端口后点击 **开始构建**。Server 用本机 Go 缓存离线编译，向 WSLC 传入 `WORKER_PORT`，生成 `webridge/wechat:local`。Worker 和健康检查读取镜像中的 `WEBRIDGE_WORKER_PORT`，Server 按镜像标签 `webridge.worker.port` 发布端口，并从容器获取实际映射。没有端口标签的镜像需要重新构建。构建最长运行一小时，关闭页面不影响构建，退出控制中心会中止构建。
+打开控制台的 **构建 Worker 镜像**，点击 **开始构建**。Server 用本机 Go 缓存离线编译 Worker，再由 WSLC 生成 `webridge/wechat:local`。Dockerfile 将 `WEBRIDGE_WORKER_PORT` 固定为 `23100`，供 Worker 和健康检查使用。配置密钥后，Server 根据镜像标签 `webridge.worker.port` 将容器端口映射到本机随机端口，旧镜像仍沿用原端口。没有端口标签的镜像需要重新构建。构建最长运行一小时，关闭页面不影响构建，退出控制中心会中止构建。
 
 从控制台启动实例。日常使用直接打开浏览器预览即可。若需单独测试 Worker，用 `wslc container ls` 查看端口映射，将示例端口换成本机端口，在 PowerShell 7 的提示中输入配置文件中的密钥。
 

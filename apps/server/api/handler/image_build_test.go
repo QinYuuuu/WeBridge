@@ -5,19 +5,21 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
+	mockcomponent "webridge/apps/server/_mocks/webridge/apps/server/component"
 	"webridge/apps/server/api/handler"
 	"webridge/apps/server/api/router"
+	"webridge/apps/server/component"
 )
 
 func TestWorkerImageBuild(t *testing.T) {
-	// No Dockerfile in this directory, so even a valid request cannot run WSLC.
-	t.Chdir(t.TempDir())
-	h, c := newHandler(t)
+	c := mockcomponent.NewMockInstanceComponent(t)
+	build := mockcomponent.NewMockImageBuild(t)
+	h := handler.NewInstanceHandlerWithComponents(c, build, "wslc")
 	api := router.NewWithHandler(h)
+	build.EXPECT().Close().Once()
 	c.EXPECT().Close().Return(nil).Once()
 	t.Cleanup(func() { require.NoError(t, h.Close()) })
 	const url = "http://127.0.0.1:3780/v1/worker-image/build"
@@ -33,16 +35,16 @@ func TestWorkerImageBuild(t *testing.T) {
 	const local = "http://127.0.0.1:3780"
 	require.Equal(t, 404, call("POST", "{}", "http://other.test").Code)
 	require.Equal(t, 404, call("GET", "", "http://other.test").Code)
-	for _, body := range []string{`{}`, `{"port":0}`, `{"port":65536}`, `{"port":-1}`, `{"port":8080,"tag":"other"}`} {
+	for _, body := range []string{`{"port":23100}`, `{"tag":"other"}`, `null`, `{}{}`} {
 		require.Equal(t, 400, call("POST", body, local).Code)
 	}
-	const body = `{"port":23100}`
-	checkResponse(t, call("GET", "", local), 200, map[string]any{"state": "IDLE", "log": "", "port": 0})
-	checkResponse(t, call("POST", body, local), 202, map[string]any{"state": "RUNNING", "log": "", "port": 23100})
-	require.Eventually(t, func() bool {
-		return strings.Contains(call("GET", "", local).Body.String(), `"state":"FAILED"`)
-	}, time.Second, time.Millisecond)
-	require.Contains(t, call("POST", body, local).Body.String(), "Dockerfile")
-	api = router.NewWithHandler(handler.NewInstanceHandlerWithComponent(c, "docker"))
+	build.EXPECT().Status().Return(component.BuildStatus{State: "IDLE"}).Once()
+	checkResponse(t, call("GET", "", local), 200, map[string]any{"state": "IDLE", "log": ""})
+	build.EXPECT().Start(key).Return(component.BuildStatus{State: "RUNNING"}).Once()
+	checkResponse(t, call("POST", "{}", local), 202, map[string]any{"state": "RUNNING", "log": ""})
+	build.EXPECT().Status().Return(component.BuildStatus{State: "FAILED", Log: "build failed"}).Once()
+	checkResponse(t, call("GET", "", local), 200, map[string]any{"state": "FAILED", "log": "build failed"})
+
+	api = router.NewWithHandler(handler.NewInstanceHandlerWithComponents(c, build, "docker"))
 	require.Equal(t, http.StatusNotFound, call("POST", "{}", local).Code)
 }

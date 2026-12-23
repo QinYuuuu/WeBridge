@@ -12,7 +12,7 @@ Use the Go toolchain in [go.work](go.work) and the [native WSLC CLI](https://lea
 go run ./apps/server
 ```
 
-Open the [console](http://127.0.0.1:3780), choose **构建 Worker 镜像**, enter a container port such as `23100`, then click **开始构建**. Close and reopen the dialog to check progress. Skip this step if you already have a local `webridge/wechat:local` image with the Worker port label.
+Open the [console](http://127.0.0.1:3780), choose **构建 Worker 镜像**, then click **开始构建**. Close and reopen the dialog to check progress. Skip this step if you already have a local `webridge/wechat:local` image with the Worker port label.
 
 The console builds offline. The host Go toolchain cross-compiles the Worker for Linux amd64. WSLC adds the binary to the local `localhost/webridge/wechat:runtime` image. A missing runtime or Go dependency fails the build. No images are pulled from Docker Hub.
 
@@ -30,7 +30,7 @@ Use a single server process per SQLite file. When `db_path` is empty, WSLC uses 
 
 ## Worker HTTP
 
-The control center reads `WEBRIDGE_API_KEY` exclusively from `config.toml` and ignores the host environment variable. WSLC passes this shared key to new containers and maps the build-time Worker port to a random port on `127.0.0.1`. Find the port with `wslc container ls`. Existing containers retain their original settings. Without a key, WSLC publishes no port and only the internal health check is available.
+The control center reads `WEBRIDGE_API_KEY` exclusively from `config.toml` and ignores the host environment variable. WSLC passes this shared key to new containers and maps the fixed Worker port `23100` to a random port on `127.0.0.1` for each instance. Find the port with `wslc container ls`. Existing containers retain their original settings. Without a key, WSLC publishes no port and only the internal health check is available.
 
 `GET /health` checks X11 and the WeChat process. Send `Authorization: Bearer <API_KEY>` for `GET /v1/wechat/status` (JSON) and `GET /v1/wechat/frame` (PNG). The worker composites verified WeChat windows, including pop-ups and supported WeChatAppEx windows, in stacking order. PNG previews are read-only by default. A frame may contain a sign-in code or private conversations. Keep it in memory. This key protects only the worker endpoints. The control center still has no authentication.
 
@@ -46,7 +46,7 @@ Use a random per-page UUID in `X-Preview-Token` for all three preview requests. 
 
 | Request | Response |
 | --- | --- |
-| `POST /v1/worker-image/build` | WSLC only. Send `{"port":23100}` (1–65535) to start a build or join the active one. Returns 202 with the actual build port |
+| `POST /v1/worker-image/build` | WSLC only. Send `{}` to start a build or join the active one. Returns 202 with the build state and log |
 | `GET /v1/worker-image/build` | Latest build state and last 16 KiB of output, held in memory until the next build or server restart |
 | `POST /v1/instances` | 201 with instance details. Send `{"name":"Example"}` or `{}`. Maximum name length is 64 characters |
 | `GET /v1/instances` | Runtime and items |

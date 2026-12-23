@@ -12,14 +12,18 @@ import (
 type BuildStatus struct {
 	State string `json:"state"`
 	Log   string `json:"log"`
-	Port  uint16 `json:"port"`
 }
 
-// The local image has one tag. All pages share the latest build and log.
-type ImageBuild struct {
+// ImageBuild manages the shared build and log for the local Worker image.
+type ImageBuild interface {
+	Start(key string) BuildStatus
+	Status() BuildStatus
+	Close()
+}
+
+type imageBuildImpl struct {
 	mu     sync.Mutex
-	run    func(context.Context, io.Writer, uint16) error
-	port   uint16
+	run    func(context.Context, io.Writer) error
 	key    string
 	state  string
 	log    []byte
@@ -27,30 +31,34 @@ type ImageBuild struct {
 	done   chan struct{}
 }
 
-func NewImageBuild() *ImageBuild {
-	return &ImageBuild{run: container.BuildWorkerImage, state: "IDLE"}
+func NewImageBuild() ImageBuild {
+	return newImageBuild(container.BuildWorkerImage)
 }
 
-func (b *ImageBuild) Status() BuildStatus {
+func newImageBuild(run func(context.Context, io.Writer) error) ImageBuild {
+	return &imageBuildImpl{run: run, state: "IDLE"}
+}
+
+func (b *imageBuildImpl) Status() BuildStatus {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return BuildStatus{b.state, string(b.log), b.port}
+	return BuildStatus{State: b.state, Log: string(b.log)}
 }
 
-func (b *ImageBuild) Start(key string, port uint16) BuildStatus {
+func (b *imageBuildImpl) Start(key string) BuildStatus {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.state != "RUNNING" && key != b.key {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 		b.cancel, b.done = cancel, make(chan struct{})
-		b.state, b.key, b.log, b.port = "RUNNING", key, nil, port
+		b.state, b.key, b.log = "RUNNING", key, nil
 		go b.build(ctx)
 	}
-	return BuildStatus{b.state, string(b.log), b.port}
+	return BuildStatus{State: b.state, Log: string(b.log)}
 }
 
-func (b *ImageBuild) build(ctx context.Context) {
-	err := b.run(ctx, b, b.port)
+func (b *imageBuildImpl) build(ctx context.Context) {
+	err := b.run(ctx, b)
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}
@@ -67,7 +75,7 @@ func (b *ImageBuild) build(ctx context.Context) {
 	close(b.done)
 }
 
-func (b *ImageBuild) Write(p []byte) (int, error) {
+func (b *imageBuildImpl) Write(p []byte) (int, error) {
 	const limit = 16 << 10
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -78,7 +86,7 @@ func (b *ImageBuild) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (b *ImageBuild) Close() {
+func (b *imageBuildImpl) Close() {
 	b.mu.Lock()
 	cancel, done := b.cancel, b.done
 	b.mu.Unlock()
