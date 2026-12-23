@@ -8,14 +8,42 @@ import { Problem, requireThat } from '@webridge/core'
 
 export type LaunchStatus = 'started' | 'already_running'
 
-// Keep the query constant. No paths or request data are interpolated into PowerShell.
-const inspect = String.raw`
-$session = (Get-Process -Id $PID).SessionId
-if (Get-Process -Name Weixin,WeChat -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session) {
-  'running'
+const states = [
+  'NOT_RUNNING',
+  'ACCOUNT_PICKER',
+  'LOGIN_WINDOW',
+  'QR_READY',
+  'WAITING_PHONE_CONFIRMATION',
+  'EXPIRED',
+  'MAIN_WINDOW',
+  'MULTIPLE_WINDOWS',
+  'UNKNOWN',
+] as const
+export type WeChatWindowState = (typeof states)[number]
+
+// Keep paths out of the command. Only a fixed state name may leave the UI Automation helper.
+const inspect = readFileSync(new URL('./wechat-window.ps1', import.meta.url), 'utf8')
+async function inspectDesktop(exe: string, mode: 'launch' | 'status') {
+  const powershell = win32.join(
+    process.env.SystemRoot!,
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  )
+  const { stdout } = await promisify(execFile)(
+    powershell,
+    ['-NoProfile', '-NonInteractive', '-Command', inspect],
+    {
+      env: { ...process.env, WEBRIDGE_CLIENT: exe, WEBRIDGE_MODE: mode },
+      windowsHide: true,
+      timeout: 8000,
+    },
+  )
+  const state = states.find((value) => value === stdout.trim())
+  if (!state) throw new Error('Unexpected desktop state')
+  return state
 }
-exit 0
-`
 
 type WeChatConfig =
   | { platform: 'windows'; path: string }
@@ -67,33 +95,31 @@ export function readWeChatConfig(
   return { platform: section, path, display }
 }
 
-export async function launchWeChat(): Promise<LaunchStatus> {
+function windowsClient() {
   const config = readWeChatConfig()
   requireThat(config.platform === 'windows', 422, 'UNSUPPORTED_PLATFORM', 'Linux 微信启动功能尚未实现。')
+  return config.path
+}
+
+export async function readWeChatWindow(): Promise<WeChatWindowState> {
+  const exe = windowsClient()
   try {
-    const exe = config.path
+    return await inspectDesktop(exe, 'status')
+  } catch {
+    throw new Problem(503, 'WECHAT_STATUS_FAILED', '无法检测微信窗口，请在本机查看客户端。')
+  }
+}
+
+export async function launchWeChat(): Promise<LaunchStatus> {
+  const exe = windowsClient()
+  try {
     requireThat(
       statSync(exe, { throwIfNoEntry: false })?.isFile(),
       422,
       'WECHAT_NOT_FOUND',
       '未找到微信程序，请检查 config.toml 中的 wechat.windows.path。',
     )
-    const powershell = win32.join(
-      process.env.SystemRoot!,
-      'System32',
-      'WindowsPowerShell',
-      'v1.0',
-      'powershell.exe',
-    )
-    const { stdout } = await promisify(execFile)(
-      powershell,
-      ['-NoProfile', '-NonInteractive', '-Command', inspect],
-      {
-        windowsHide: true,
-        timeout: 8000,
-      },
-    )
-    if (stdout.trim() === 'running') return 'already_running'
+    if ((await inspectDesktop(exe, 'launch')) !== 'NOT_RUNNING') return 'already_running'
     const child = spawn(exe, [], {
       cwd: win32.dirname(exe),
       shell: false,

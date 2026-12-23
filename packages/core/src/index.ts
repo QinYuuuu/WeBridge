@@ -73,8 +73,8 @@ export function generation(s: SessionSnapshot, b: JsonObject) {
   )
 }
 export const localUser: Identity = {
-  tenant_id: 'mock_local',
-  user_id: 'demo',
+  tenant_id: 'local',
+  user_id: 'desktop',
   actor_type: 'human',
   agent_id: null,
   authenticated_at: iso(),

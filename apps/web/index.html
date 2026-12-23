@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>WeBridge · 会话控制台</title>
+    <title>WeBridge · 微信扫码登录</title>
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/app.js"></script>
   </head>
@@ -22,74 +22,72 @@
             /></svg
           >WeBridge
         </div>
-        <span class="env">L0 &nbsp; / &nbsp; MOCK</span>
         <span id="online">未连接</span>
       </div>
     </header>
     <main class="wrap">
-      <div class="top">
-        <div>
-          <h1>会话控制台</h1>
-          <p>可在本机打开微信。下方会话中的登录和小程序操作均为模拟。</p>
+      <section class="login">
+        <div class="controls">
+          <div class="eyebrow">WINDOWS &nbsp; / &nbsp; 本机微信</div>
+          <h1>微信扫码登录</h1>
+          <p>在这台电脑上打开微信，将登录窗口显示在网页中，再用手机微信扫一扫。</p>
+          <form id="connect">
+            <label for="key">本机连接密钥</label>
+            <input id="key" type="password" autocomplete="off" placeholder="输入本机连接密钥" required />
+            <p class="hint">可在项目目录的 <code id="key-path"></code> 中找到。</p>
+            <button type="submit" class="primary" disabled>连接本机</button>
+          </form>
+          <div id="actions" hidden>
+            <p id="launch-status" role="status"></p>
+            <button id="preview" type="button" class="primary" hidden>选择微信窗口</button>
+            <button id="launch" type="button" class="primary">扫码登录</button>
+          </div>
+          <p id="alert" role="alert" hidden></p>
         </div>
-        <div id="controls" class="row"></div>
-      </div>
-      <div id="alert" role="alert" hidden></div>
-      <section class="client" aria-label="Windows 微信客户端">
-        <div>
-          <strong>本机微信</strong>
-          <p id="launch-status" role="status">连接本机后，可直接启动 Windows 微信客户端。</p>
-        </div>
-        <button id="launch" type="button" class="primary" disabled>启动微信</button>
-      </section>
-      <div class="grid">
-        <section class="work">
-          <nav aria-label="会话进度">
-            <span>连接</span><span>登录</span><span>确认账号</span><span>小程序</span>
-          </nav>
-          <div id="scene">
-            <svg class="art" aria-hidden="true" viewBox="0 0 480 170" fill="none">
-              <defs>
-                <linearGradient id="mist" x1="0" y1="0" x2="0" y2="1">
-                  <stop stop-color="#daf1eb" />
-                  <stop offset="1" stop-color="#f5fdf9" />
-                </linearGradient>
-              </defs>
-              <path
-                d="M32 140Q47 96 87 97C142 95 166 12 237 12S348 93 393 90Q433 91 448 140"
-                fill="url(#mist)"
+        <div class="display">
+          <div id="placeholder">
+            <svg aria-hidden="true" viewBox="0 0 240 164" width="240" fill="none">
+              <circle cx="119" cy="78" r="76" fill="#d3eee7" />
+              <path d="M74 137h90M118 116v20" stroke="#46897e" stroke-width="6" stroke-linecap="round" />
+              <rect
+                x="30"
+                y="20"
+                width="176"
+                height="96"
+                rx="9"
+                fill="#fff"
+                stroke="#46897e"
+                stroke-width="4"
               />
-              <circle cx="277" cy="70" r="33" fill="#ffbb72" />
-              <path d="M44 140Q108 77 167 113T299 96T435 140" fill="#aedcd1" />
-              <path d="M40 140Q103 107 149 128L193 140M311 140Q360 94 442 140" fill="#67ad9f" />
-              <g stroke="#235e57" stroke-width="2.6" stroke-linecap="round">
-                <path d="M78 123Q162 98 162 54Q240 143 318 54Q318 98 402 123" />
-                <path d="M163 50v90m154-90v90M75 123h330" stroke-width="6" />
-                <path
-                  d="M134 105v18m212-18v18M188 79v44m104-44v44M214 94v29m52-29v29M240 99v24"
-                  stroke-width="1.6"
-                />
-                <path
-                  d="M23 140h434m-325 9h49m9 10h85m8-10h57m28 0h10M94 149h15M208 47l6 3 6-6m130 12 6 3 6-6"
-                  stroke-width="2"
-                />
+              <path
+                d="M88 55V40h15m26 0h15v15m0 26v15h-15m-26 0H88V81"
+                stroke="#106b5c"
+                stroke-width="4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <path d="M83 68h66" stroke="#23b38a" stroke-width="4" stroke-linecap="round" />
+              <g transform="rotate(10 182 102)">
+                <rect x="157" y="62" width="51" height="85" rx="9" fill="#106b5c" />
+                <rect x="161" y="67" width="43" height="69" rx="6" fill="#fff" />
+                <path d="M171 102l8 8 15-18" stroke="#23b38a" stroke-width="4" stroke-linecap="round" />
               </g>
             </svg>
+            <h2 id="step">连接本机</h2>
+            <p id="hint">连接后可在此预览微信登录窗口。</p>
           </div>
-          <div id="panel"></div>
-        </section>
-        <aside>
-          <section>
-            <h2>会话状态 <span id="generation"></span></h2>
-            <dl id="status"></dl>
-          </section>
-          <section class="events">
-            <h2>事件记录 <small id="count"></small></h2>
-            <ol id="history" aria-live="polite"></ol>
-          </section>
-        </aside>
-      </div>
-      <footer>WeBridge &nbsp;·&nbsp; v0.1 <span>模拟执行器 &nbsp; worker_example</span></footer>
+          <video
+            id="window"
+            muted
+            autoplay
+            playsinline
+            disablepictureinpicture
+            aria-label="所选窗口的本机实时预览"
+            hidden
+          ></video>
+        </div>
+      </section>
+      <footer>画面仅在当前网页预览，不上传或保存。请在手机上核对登录设备后再确认。</footer>
     </main>
   </body>
 </html>
