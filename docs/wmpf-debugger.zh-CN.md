@@ -16,6 +16,48 @@ go run ./apps/server
 
 平台使用 `runtime = "wslc"`，`WEBRIDGE_API_KEY` 和 `MCP_TOKEN` 需要同时设置。Worker 直接读取容器环境变量，不读取配置文件。重新构建 Worker 镜像并新建实例。镜像需要 `webridge.worker.environment=1` 和 `webridge.wmpf.port` 标签；旧镜像会返回 `IMAGE_UNAVAILABLE` 或 `WMPF_IMAGE_UNAVAILABLE`。
 
+## 平台 MCP
+
+一个 Agent 只需配置一个 Streamable HTTP 地址 `http://127.0.0.1:3780/mcp`。端口随 Server 的 `port` 配置变化。已有支持 MCP 的 Worker 可以直接使用，无需重建。
+
+平台入口随 Server 自动启用，仅接受本机连接。Agent 无需配置密钥。Server 仍使用各实例保存的 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN` 连接 Worker。在 Codex 中运行以下命令即可添加平台。
+
+```powershell
+codex mcp add webridge --url http://127.0.0.1:3780/mcp
+```
+
+平台保留以下管理工具，并从运行中的 Worker 动态获取全部 bridge 工具。bridge 工具保持原名、原参数定义和原返回内容，只增加必填的 `instance_id`。任何能访问本机平台入口的程序都能调用这些工具，请勿将控制中心转发到外部网络。
+
+| 工具 | 参数 | 返回或行为 |
+|---|---|---|
+| `list_instances` | `{}` | 列出实例 ID、名称、运行状态和运行代次 |
+| `get_instance` | `instance_id` | 查询实时登录状态和 bridge 端口是否已发布 |
+| `wmpf_status` | `instance_id` | 调用对应 Worker 的 `status` 工具，返回实例 ID、运行代次、CDP 连接和 appservice 选择状态 |
+| Worker 原有工具，如 `wmpf_start`、`runtime_eval_appservice`、`get_all_requests` | 原参数 + `instance_id` | 去掉用于路由的 `instance_id`，把其余参数转发给指定 Worker，原样返回工具结果 |
+
+可以直接告诉 Agent “列出 WeBridge 实例，按实例名称汇总 A 和 B 的登录状态和 CDP 连接状态。”
+
+调用 `tools/call` 时，将示例中的 `inst_123` 替换为 `list_instances` 返回的实例 ID。
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wmpf_status","arguments":{"instance_id":"inst_123"}}}
+```
+
+例如，通过平台启动 bridge 的调试连接，以及使用原有的 `expression` 参数：
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wmpf_start","arguments":{"instance_id":"inst_123"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"runtime_eval_appservice","arguments":{"instance_id":"inst_123","expression":"getCurrentPages().map(p => p.route)"}}}
+```
+
+平台用 `instance_id` 查找运行中实例的当前端口和凭据，与目标 bridge 建立独立的 MCP 会话，转发原工具调用后关闭会话。每次调用独立选址，可并行操作多个实例。实例重启后沿用原 ID 即可再次调用。原参数的默认值和校验仍由 bridge 处理；文本、图片、结构化结果和工具错误直接返回给 Agent。
+
+`tools/list` 合并当前可连接的运行中 Worker 的完整工具列表，自动读取上游所有分页；同名工具只列一次，参数定义取实例 ID 排序后的首个可连接 Worker。没有运行中的 Worker 时只显示三个管理工具，启动实例或更新 bridge 后，让客户端刷新工具列表（必要时重连）。调用本身不依赖之前的工具发现结果。
+
+`cdp_connected=false` 表示 bridge 尚未连接调试器，可以调用 `wmpf_start` 并传入 `instance_id`。直接调用原名 `status` 会返回 bridge 的完整状态；`wmpf_status` 继续提供兼容的状态摘要。
+
+## 直连单个 Worker
+
 新建实例并启动后，用详情接口取得 MCP 地址：
 
 ```powershell
@@ -32,7 +74,7 @@ MCP 必须携带 token。平台根据容器端口映射和实例保存的 token 
 
 创建实例时，平台把传给容器的环境变量保存到数据库的 `instances.environment`，包括 `WEBRIDGE_API_KEY`、`MCP_TOKEN`、`MCP_HOST`、`MCP_PORT`、`NODE_ENV`。后续启动或容器缺失时重新创建，都使用这份记录。修改 Server 的环境变量并重启，只影响新建实例；已有实例保留原凭据。Server 的 Worker 请求和 MCP 地址都使用实例保存的值。旧实例缺少凭据记录时需要重新创建。环境变量不直接出现在实例列表或详情 JSON 中；详情里的 `mcp_url` 含 token。数据库和完整连接地址应按凭据保管。
 
-## 使用流程
+### 单实例使用流程
 
 1. 启动实例，在「详情与登录」里扫码登录。
 2. 登录后打开一个小程序或微信内置浏览器页面。调试器需要页面加载后才能建立 CDP 会话。
@@ -94,5 +136,5 @@ Invoke-RestMethod "$base/v1/wmpf/status" -Authentication Bearer -Token (Read-Hos
 ## 安全边界
 
 - 调试实例的 MCP 入口等同于小程序内任意 JS 执行，并可通过 bridge 的本地文件工具读取容器内 UID 10001 可读的文件（包括微信数据目录）。只用于已授权的小程序和自己控制的实例。
-- MCP 校验 token，缺少或错误 token 返回 401；端口仍只发布到宿主机回环地址，不要把端口转发到局域网。
+- 直连 Worker 的 MCP 接口需要实例 token，缺少或错误时返回 401。平台 `/mcp` 无需密钥。两种入口都只供本机使用。
 - 同一时间只建议一个操作者接管一个实例；bridge 的 `patch_vuex_state`、路由遍历、云函数调用等主动操作默认 `dryRun=true`，确认后才执行。

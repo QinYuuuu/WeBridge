@@ -32,6 +32,9 @@ func (r *Router) Close() error {
 
 func NewWithHandler(h *handler.InstanceHandler) *Router {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /mcp", h.MCP)
+	mux.HandleFunc("GET /mcp", h.MCP)
+	mux.HandleFunc("DELETE /mcp", h.MCP)
 	mux.HandleFunc("GET /v1/worker-image/build", h.WorkerImageBuild)
 	mux.HandleFunc("POST /v1/worker-image/build", h.WorkerImageBuild)
 	mux.HandleFunc("GET /v1/instances", h.List)
