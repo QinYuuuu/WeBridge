@@ -3,6 +3,9 @@ package component
 import (
 	"context"
 	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
@@ -15,7 +18,56 @@ import (
 )
 
 func runningInstance() database.Instance {
-	return database.Instance{PublicID: "a", Desired: "RUNNING", State: "RUNNING", Boot: "boot1", Generation: 1}
+	return database.Instance{
+		PublicID: "a", Desired: "RUNNING", State: "RUNNING", Boot: "boot1", Generation: 1,
+		Environment: map[string]string{"WEBRIDGE_API_KEY": "saved-key"},
+	}
+}
+
+func TestWorkerUsesSavedAPIKeyAfterServerEnvironmentChanges(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer original-key" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"display_ready":true,"process_running":true,"window_ready":false,"login_state":"UNKNOWN"}`))
+	}))
+	defer server.Close()
+	port := uint16(server.Listener.Addr().(*net.TCPAddr).Port)
+	for _, defaultKey := range []string{"changed-key", ""} {
+		t.Run("default="+defaultKey, func(t *testing.T) {
+			f := newFixture(t)
+			f.workerClients = worker.NewClientFactory()
+			f.environment = map[string]string{"WEBRIDGE_API_KEY": defaultKey}
+			i := runningInstance()
+			i.Environment = map[string]string{"WEBRIDGE_API_KEY": "original-key"}
+			f.instances.EXPECT().FindByPublicID(mock.Anything, "a").Return(&i, nil).Twice()
+			f.runtime.EXPECT().Inspect(mock.Anything, container.Spec{InstanceID: "a"}).Return(
+				container.State{Exists: true, Running: true, Ready: true, BootID: i.Boot, WorkerPort: port}, nil).Once()
+			detail, err := f.Get(t.Context(), "a")
+			require.NoError(t, err)
+			require.Empty(t, detail.WorkerError)
+			require.NotNil(t, detail.WeChat)
+		})
+	}
+}
+
+func TestWorkerRequiresSavedAPIKey(t *testing.T) {
+	f := newFixture(t)
+	f.environment = map[string]string{"WEBRIDGE_API_KEY": "server-key"}
+	ctx := t.Context()
+	i := runningInstance()
+	for _, env := range []map[string]string{nil, {"WEBRIDGE_API_KEY": "  "}} {
+		i.Environment = env
+		f.instances.EXPECT().FindByPublicID(ctx, "a").Return(&i, nil).Twice()
+		detail, err := f.Get(ctx, "a")
+		require.NoError(t, err)
+		require.Nil(t, detail.WeChat)
+		require.Empty(t, detail.WorkerError)
+		_, err = f.OpenPreview(ctx, "a", "page", "key")
+		require.ErrorIs(t, err, types.ErrPreviewDisabled)
+	}
 }
 
 func TestWMPFEndpoint(t *testing.T) {
@@ -30,7 +82,7 @@ func TestWMPFEndpoint(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			f.wmpf, f.apiKey = true, "worker-key"
+			f.wmpf = true
 			f.runtime.EXPECT().Inspect(mock.Anything, container.Spec{InstanceID: "a"}).Return(
 				container.State{Exists: true, Running: true, BootID: tc.boot, WMPFPort: tc.port}, nil).Once()
 			i := runningInstance()

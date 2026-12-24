@@ -49,11 +49,11 @@ func (c *instanceComponentImpl) connectControl(ctx context.Context, id, preview,
 	if err != nil {
 		return nil, err
 	}
-	port, err := c.workerPort(ctx, item)
+	client, port, err := c.workerClient(ctx, item)
 	if err != nil {
 		return nil, workerFailure(ctx, err)
 	}
-	stream, err := c.workerClients.ForPort(port).Control(ctx)
+	stream, err := client.Control(ctx)
 	if err != nil {
 		if err == types.ErrBusy {
 			return nil, err

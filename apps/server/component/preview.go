@@ -17,6 +17,9 @@ func (c *instanceComponentImpl) OpenPreview(ctx context.Context, id, token, key 
 		return types.Preview{}, err
 	}
 	item := instanceDTO(*row)
+	if !c.workerEnabled(item) {
+		return types.Preview{}, types.ErrPreviewDisabled
+	}
 	if !workerReady(item) {
 		return types.Preview{}, types.ErrNotRunning
 	}
@@ -37,6 +40,9 @@ func (c *instanceComponentImpl) previewInstance(ctx context.Context, p types.Pre
 		c.ClosePreview(p.InstanceID, p.ID, p.Token)
 		return types.Instance{}, types.ErrNotFound
 	}
+	if !c.workerEnabled(item) {
+		return types.Instance{}, types.ErrPreviewDisabled
+	}
 	return item, nil
 }
 
@@ -54,11 +60,11 @@ func (c *instanceComponentImpl) PreviewFrame(ctx context.Context, id, preview, t
 	}
 	bounded, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	port, err := c.workerPort(bounded, item)
+	client, port, err := c.workerClient(bounded, item)
 	if err != nil {
 		return nil, workerFailure(bounded, err)
 	}
-	frame, err := c.workerClients.ForPort(port).Frame(bounded)
+	frame, err := client.Frame(bounded)
 	if err != nil {
 		return nil, workerFailure(bounded, err)
 	}

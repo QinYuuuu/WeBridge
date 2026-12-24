@@ -21,17 +21,17 @@ func (_m *MockClientFactory) EXPECT() *MockClientFactory_Expecter {
 	return &MockClientFactory_Expecter{mock: &_m.Mock}
 }
 
-// ForPort provides a mock function with given fields: port
-func (_m *MockClientFactory) ForPort(port uint16) worker.Client {
-	ret := _m.Called(port)
+// ForPort provides a mock function with given fields: port, apiKey
+func (_m *MockClientFactory) ForPort(port uint16, apiKey string) worker.Client {
+	ret := _m.Called(port, apiKey)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ForPort")
 	}
 
 	var r0 worker.Client
-	if rf, ok := ret.Get(0).(func(uint16) worker.Client); ok {
-		r0 = rf(port)
+	if rf, ok := ret.Get(0).(func(uint16, string) worker.Client); ok {
+		r0 = rf(port, apiKey)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(worker.Client)
@@ -48,13 +48,14 @@ type MockClientFactory_ForPort_Call struct {
 
 // ForPort is a helper method to define mock.On call
 //   - port uint16
-func (_e *MockClientFactory_Expecter) ForPort(port interface{}) *MockClientFactory_ForPort_Call {
-	return &MockClientFactory_ForPort_Call{Call: _e.mock.On("ForPort", port)}
+//   - apiKey string
+func (_e *MockClientFactory_Expecter) ForPort(port interface{}, apiKey interface{}) *MockClientFactory_ForPort_Call {
+	return &MockClientFactory_ForPort_Call{Call: _e.mock.On("ForPort", port, apiKey)}
 }
 
-func (_c *MockClientFactory_ForPort_Call) Run(run func(port uint16)) *MockClientFactory_ForPort_Call {
+func (_c *MockClientFactory_ForPort_Call) Run(run func(port uint16, apiKey string)) *MockClientFactory_ForPort_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(uint16))
+		run(args[0].(uint16), args[1].(string))
 	})
 	return _c
 }
@@ -64,7 +65,7 @@ func (_c *MockClientFactory_ForPort_Call) Return(_a0 worker.Client) *MockClientF
 	return _c
 }
 
-func (_c *MockClientFactory_ForPort_Call) RunAndReturn(run func(uint16) worker.Client) *MockClientFactory_ForPort_Call {
+func (_c *MockClientFactory_ForPort_Call) RunAndReturn(run func(uint16, string) worker.Client) *MockClientFactory_ForPort_Call {
 	_c.Call.Return(run)
 	return _c
 }

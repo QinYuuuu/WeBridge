@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"webridge/apps/server/builder/container"
-	"webridge/apps/server/builder/store/database"
 	"webridge/apps/server/builder/store/preview"
 	"webridge/apps/server/builder/worker"
 	"webridge/apps/server/common/types"
@@ -118,13 +117,33 @@ func TestPreviewRead(t *testing.T) {
 	}
 }
 
+func TestPreviewRechecksSavedWorkerKey(t *testing.T) {
+	f := newPreviewFixture(t)
+	ctx := t.Context()
+	item := runningInstance()
+	f.instances.EXPECT().FindByPublicID(ctx, "a").Return(&item, nil).Once()
+	p, err := f.OpenPreview(ctx, "a", "page", "key")
+	require.NoError(t, err)
+
+	updated := item
+	updated.Environment = nil
+	f.instances.EXPECT().FindByPublicID(mock.Anything, "a").Return(&updated, nil).Twice()
+	_, err = f.PreviewFrame(ctx, "a", p.ID, "page")
+	require.ErrorIs(t, err, types.ErrPreviewDisabled)
+	_, err = f.OpenControl(ctx, "a", p.ID, "page")
+	require.ErrorIs(t, err, types.ErrPreviewDisabled)
+}
+
 func TestPreviewUnavailable(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	f.instances.EXPECT().FindByPublicID(ctx, "a").Return(&database.Instance{State: "STOPPED"}, nil).Once()
+	item := runningInstance()
+	item.State = "STOPPED"
+	f.instances.EXPECT().FindByPublicID(ctx, "a").Return(&item, nil).Once()
 	_, err := f.OpenPreview(ctx, "a", "page", "key")
 	require.ErrorIs(t, err, types.ErrNotRunning)
-	disabled := NewInstanceComponentWithRuntime(f.runtime, "")
+	disabled := newFixture(t)
+	disabled.workerClients = nil
 	_, err = disabled.OpenPreview(ctx, "a", "page", "key")
 	require.ErrorIs(t, err, types.ErrPreviewDisabled)
 	_, err = disabled.PreviewFrame(ctx, "a", "pv_1", "page")

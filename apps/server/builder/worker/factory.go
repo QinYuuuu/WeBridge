@@ -1,25 +1,16 @@
 package worker
 
-import "strings"
-
-// ClientFactory creates clients for the current port reported by the container runtime.
+// ClientFactory binds each client to the current port and the instance's saved key.
 type ClientFactory interface {
-	ForPort(port uint16) Client
+	ForPort(port uint16, apiKey string) Client
 }
 
-type clientFactory struct {
-	apiKey string
+type clientFactory struct{}
+
+func NewClientFactory() ClientFactory {
+	return &clientFactory{}
 }
 
-// NewClientFactory returns nil when no Worker API key is configured.
-func NewClientFactory(apiKey string) ClientFactory {
-	apiKey = strings.TrimSpace(apiKey)
-	if apiKey == "" {
-		return nil
-	}
-	return &clientFactory{apiKey: apiKey}
-}
-
-func (f *clientFactory) ForPort(port uint16) Client {
-	return NewClient(port, f.apiKey)
+func (*clientFactory) ForPort(port uint16, apiKey string) Client {
+	return NewClient(port, apiKey)
 }

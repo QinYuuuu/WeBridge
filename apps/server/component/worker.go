@@ -3,6 +3,7 @@ package component
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"webridge/apps/server/builder/container"
@@ -14,13 +15,19 @@ func workerReady(i types.Instance) bool {
 	return i.State == "RUNNING" && i.Desired == "RUNNING" && i.Pending == "" && i.Boot != ""
 }
 
+// Credentials belong to the saved instance environment, not the current
+// server defaults. Restarting the server must not change existing credentials.
+func (c *instanceComponentImpl) workerEnabled(i types.Instance) bool {
+	return c.workerClients != nil && strings.TrimSpace(i.Environment["WEBRIDGE_API_KEY"]) != ""
+}
+
 // Never use a port from a previous start or from a caller-supplied address.
-func (c *instanceComponentImpl) workerClient(ctx context.Context, i types.Instance) (worker.Client, error) {
+func (c *instanceComponentImpl) workerClient(ctx context.Context, i types.Instance) (worker.Client, uint16, error) {
 	port, err := c.workerPort(ctx, i)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return c.workerClients.ForPort(port), nil
+	return c.workerClients.ForPort(port, i.Environment["WEBRIDGE_API_KEY"]), port, nil
 }
 
 func (c *instanceComponentImpl) workerPort(ctx context.Context, i types.Instance) (uint16, error) {
@@ -36,7 +43,7 @@ func (c *instanceComponentImpl) workerPort(ctx context.Context, i types.Instance
 func (c *instanceComponentImpl) withWorkerStatus(ctx context.Context, item types.Instance) (types.Instance, error) {
 	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	client, err := c.workerClient(bounded, item)
+	client, _, err := c.workerClient(bounded, item)
 	var status types.WeChatStatus
 	if err == nil {
 		status, err = client.Status(bounded)
