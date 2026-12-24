@@ -7,7 +7,6 @@ import (
 	"context"
 	"image/png"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -29,9 +28,8 @@ import (
 func TestWSLCWorker(t *testing.T) {
 	key := uuid.NewString()
 	t.Chdir(t.TempDir())
-	t.Setenv("WEBRIDGE_API_KEY", "ignored-host-key")
-	require.NoError(t, os.WriteFile("config.toml", []byte("[worker_config]\npath = 'worker-config.toml'\n"), 0600))
-	require.NoError(t, os.WriteFile("worker-config.toml", []byte("WEBRIDGE_API_KEY = '"+key+"'\n"), 0600))
+	t.Setenv("WEBRIDGE_API_KEY", key)
+	t.Setenv("MCP_TOKEN", uuid.NewString())
 	cfg, err := config.Load()
 	require.NoError(t, err)
 	ctx := t.Context()

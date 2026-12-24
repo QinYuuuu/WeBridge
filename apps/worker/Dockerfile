@@ -75,10 +75,10 @@ USER worker
 WORKDIR /home/worker
 ENV DISPLAY=:99 XAUTHORITY=/home/worker/.Xauthority LANG=C.UTF-8
 
-# The host compiles the Worker; local configuration is mounted only at runtime.
+# The host compiles the Worker; instance configuration arrives via environment variables.
 ENV WEBRIDGE_WORKER_PORT=23100
 LABEL webridge.worker.port=${WEBRIDGE_WORKER_PORT}
-LABEL webridge.worker.config=/etc/webridge/config.toml
+LABEL webridge.worker.environment=1
 COPY --chmod=0755 webridge-worker /usr/local/bin/webridge-worker
 HEALTHCHECK --interval=2s --timeout=2s --retries=5 CMD curl --noproxy '*' -fsS --max-time 1 "http://127.0.0.1:$WEBRIDGE_WORKER_PORT/health" >/dev/null
 # A previous shutdown can leave the private display's PID lock behind.

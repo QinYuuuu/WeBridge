@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -12,19 +11,11 @@ import (
 )
 
 type Config struct {
-	Port         uint16       `toml:"port"`
-	Runtime      string       `toml:"runtime"`
-	DBPath       string       `toml:"db_path"`
-	WorkerConfig WorkerConfig `toml:"worker_config"`
-	WorkerAPIKey string       `toml:"-" json:"-"`
-	MCPToken     string       `toml:"-" json:"-"`
-	// WMPFEnabled starts each new Worker with Frida, the MCP bridge and a
-	// loopback MCP port. Existing containers keep their original settings.
-	WMPFEnabled bool `toml:"-"`
-}
-
-type WorkerConfig struct {
-	Path string `toml:"path"`
+	Port         uint16 `toml:"port"`
+	Runtime      string `toml:"runtime"`
+	DBPath       string `toml:"db_path"`
+	WorkerAPIKey string `toml:"-" json:"-"`
+	MCPToken     string `toml:"-" json:"-"`
 }
 
 func Load() (*Config, error) {
@@ -36,8 +27,8 @@ func Load() (*Config, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("load config.toml: %w", err)
 	}
-	if meta.IsDefined("WEBRIDGE_API_KEY") || meta.IsDefined("wmpf_enabled") {
-		return nil, errors.New("config.toml: move WEBRIDGE_API_KEY and wmpf_enabled into the file referenced by [worker_config].path")
+	if meta.IsDefined("WEBRIDGE_API_KEY") || meta.IsDefined("MCP_TOKEN") || meta.IsDefined("worker_config") {
+		return nil, errors.New("config.toml: configure WEBRIDGE_API_KEY and MCP_TOKEN through environment variables; Worker config mounts are no longer supported")
 	}
 	if cfg.Runtime != "wslc" && cfg.Runtime != "docker" {
 		return nil, fmt.Errorf("config.toml: invalid runtime %q", cfg.Runtime)
@@ -45,44 +36,17 @@ func Load() (*Config, error) {
 	if cfg.DBPath == "" {
 		cfg.DBPath = ".webridge/instances-" + cfg.Runtime + ".db"
 	}
-	if path := strings.TrimSpace(cfg.WorkerConfig.Path); path != "" {
-		// config.toml is loaded from the working directory, so relative Worker
-		// paths resolve against the same directory, not the Worker image.
-		cfg.WorkerConfig.Path, err = filepath.Abs(path)
-		if err != nil {
-			return nil, fmt.Errorf("config.toml: worker_config.path: %w", err)
-		}
-		data, err := os.ReadFile(cfg.WorkerConfig.Path)
-		if err != nil {
-			return nil, fmt.Errorf("config.toml: worker_config.path: %w", err)
-		}
-		var worker struct {
-			APIKey      string `toml:"WEBRIDGE_API_KEY"`
-			MCPToken    string `toml:"MCP_TOKEN"`
-			WMPFEnabled bool   `toml:"wmpf_enabled"`
-		}
-		if err := toml.Unmarshal(data, &worker); err != nil {
-			// TOML parser errors can include the input, including credentials.
-			return nil, errors.New("config.toml: worker_config.path contains invalid TOML")
-		}
-		cfg.WorkerAPIKey = strings.TrimSpace(worker.APIKey)
-		cfg.MCPToken = strings.TrimSpace(worker.MCPToken)
-		cfg.WMPFEnabled = worker.WMPFEnabled
-	} else {
-		cfg.WorkerConfig.Path = ""
-	}
+	cfg.WorkerAPIKey = strings.TrimSpace(os.Getenv("WEBRIDGE_API_KEY"))
+	cfg.MCPToken = strings.TrimSpace(os.Getenv("MCP_TOKEN"))
 	if strings.ContainsAny(cfg.WorkerAPIKey, "\r\n\x00") {
-		return nil, errors.New("worker config.toml: WEBRIDGE_API_KEY must be a single line")
+		return nil, errors.New("WEBRIDGE_API_KEY must be a single line")
 	}
-	if cfg.WMPFEnabled {
-		if cfg.Runtime != "wslc" {
-			return nil, errors.New("config.toml: wmpf_enabled requires runtime \"wslc\"")
-		}
+	if cfg.WorkerAPIKey != "" || cfg.MCPToken != "" {
 		if cfg.WorkerAPIKey == "" {
-			return nil, errors.New("worker config.toml: wmpf_enabled requires WEBRIDGE_API_KEY")
+			return nil, errors.New("WEBRIDGE_API_KEY is required when MCP_TOKEN is set")
 		}
 		if cfg.MCPToken == "" || cfg.MCPToken == "wmpf-local-token" || strings.ContainsAny(cfg.MCPToken, "\r\n\x00") {
-			return nil, errors.New("worker config.toml: wmpf_enabled requires a non-default, single-line MCP_TOKEN")
+			return nil, errors.New("a non-default, single-line MCP_TOKEN is required when WEBRIDGE_API_KEY is set")
 		}
 	}
 	return cfg, nil

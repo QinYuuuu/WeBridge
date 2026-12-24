@@ -26,7 +26,7 @@ func main() {
 }
 
 func run() error {
-	cfg, err := loadWorkerConfig(workerConfigPath)
+	cfg, err := loadWorkerConfig()
 	if err != nil {
 		return err
 	}
@@ -50,7 +50,7 @@ func run() error {
 	if err := client.Start(); err != nil {
 		return fmt.Errorf("launch WeChat: %w", err)
 	}
-	bridge := startMCPBridge(cfg.WMPFEnabled)
+	bridge := startMCPBridge()
 	defer bridge.stop()
 	server := &http.Server{
 		Handler:           routes(cfg, desktop{pid: client.Process.Pid}),

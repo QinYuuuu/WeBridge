@@ -82,7 +82,6 @@ func TestWMPFEndpoint(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			f.wmpf = true
 			f.runtime.EXPECT().Inspect(mock.Anything, container.Spec{InstanceID: "a"}).Return(
 				container.State{Exists: true, Running: true, BootID: tc.boot, WMPFPort: tc.port}, nil).Once()
 			i := runningInstance()

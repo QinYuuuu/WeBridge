@@ -18,10 +18,6 @@ import (
 // before dropping to worker. It waits for WeChatAppEx, starts WMPFDebugger as
 // a sibling of WeChat, and restarts it when the runtime process is replaced.
 func runWMPFSupervisor() error {
-	cfg, err := loadWorkerConfig(workerConfigPath)
-	if err != nil || !cfg.WMPFEnabled {
-		return err
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log.Print("WMPF supervisor started")
@@ -175,8 +171,8 @@ type wmpfStatus struct {
 	MCPReady    bool `json:"mcp_ready"`
 }
 
-func currentWMPFStatus(enabled bool) wmpfStatus {
-	s := wmpfStatus{Enabled: enabled}
+func currentWMPFStatus() wmpfStatus {
+	s := wmpfStatus{Enabled: true}
 	s.AppExPID = findAppExRoot()
 	s.DebuggerPID = findProcess("wmpfdebugger")
 	if s.AppExPID > 0 {
@@ -203,10 +199,7 @@ type mcpBridge struct {
 
 // startMCPBridge keeps the loopback MCP server alive. It never affects WeChat
 // or the Worker health check: a missing binary or a crash only disables MCP.
-func startMCPBridge(enabled bool) *mcpBridge {
-	if !enabled {
-		return nil
-	}
+func startMCPBridge() *mcpBridge {
 	if _, err := os.Stat("/opt/wmpf-mcp/dist/index.js"); err != nil {
 		log.Printf("MCP bridge unavailable: %v", err)
 		return nil
