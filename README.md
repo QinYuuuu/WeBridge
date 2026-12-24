@@ -1,10 +1,197 @@
-# WeBridge · Go control center
+# WeBridge
+
+WeBridge lets you manage multiple isolated WeChat for Linux instances in a browser: sign in by scanning a QR code, preview WeChat and Mini Program windows, and take control with your mouse and keyboard. Its MCP endpoint connects AI agents to the Mini Program debugging tools in each instance.
 
 **English** | [简体中文](README.zh-CN.md)
 
-WeBridge's own code is licensed under the [MIT License](LICENSE). Third-party code and bundled assets retain their respective licenses, including the projects in [third_party/](third_party/README.md), the bridge's [GPL-2.0-only rules](third_party/wmpf-mcp-bridge/third_party/WMPFDebugger-MCP/NOTICE.md), and [noVNC](apps/server/web/vendor/novnc-LICENSE.txt). The MIT License does not grant rights to the WeChat client installed during Worker image builds.
+[Features](#features) · [Deployment](#deployment) · [AI agents](#connect-an-ai-agent) · [Screenshots](#screenshots)
 
-Manage isolated instances and preview the WeChat window in a browser. The [Worker image](apps/worker/Dockerfile) includes WeChat for Linux and its dependencies. Each container starts WeChat as a non-root user on a private Xvfb display.
+## Features
+
+| Feature | What you can do |
+| --- | --- |
+| Instance management | Create, start, stop and delete independent containers; inspect their status, uptime and errors |
+| Sign-in and preview | Scan the WeChat login code and view the main window, pop-ups and supported Mini Program / built-in browser windows |
+| Desktop control | Take exclusive mouse and keyboard control of an instance's virtual desktop, use full screen, then return to read-only preview |
+| Mini Program debugging | Run WMPFDebugger and its MCP bridge in each Worker; optionally enable protocol debug logs when creating an instance |
+| Multi-instance MCP | Connect an AI agent to one endpoint, discover available Worker tools and select their target with `instance_id` |
+| Image builds | Build the local Worker image from the console and follow build progress and logs |
+| English and Chinese UI | Switch languages without reloading the page; the browser remembers your choice |
+
+WeChat sign-in and phone confirmation remain manual. Login status reflects the observed WeChat window; verify the account in WeChat. Mini Program debugging depends on a debugger configuration matching the installed WeChat/WMPF version.
+
+## Deployment
+
+The **Go control center runs on the host** and serves the web console, REST API and MCP endpoint at `http://127.0.0.1:3780`. It uses a local **WSLC or Docker** runtime to create one Linux Worker container per instance. Each Worker contains WeChat, a private Xvfb display, the debugger and the MCP bridge. SQLite stores instance records on the host.
+
+The management UI, REST API and platform MCP endpoint have **no user authentication**; keep them on loopback and do not publish the port to a shared or public network.
+
+### 1. Prepare the host
+
+Install Git and the Go toolchain declared in [go.work](go.work), currently **Go 1.26.12**, then choose one container runtime:
+
+| Runtime | Requirements | `config.toml` setting |
+| --- | --- | --- |
+| Windows + WSLC | WSL 2.9.3 or later with `wslc.exe` available in PowerShell; see [Microsoft's WSL container setup](https://learn.microsoft.com/en-us/windows/wsl/wsl-container) | `runtime = "wslc"` |
+| Local Docker | [Docker Engine](https://docs.docker.com/engine/install/) or Docker Desktop in Linux container mode, with Docker CLI and [Buildx](https://docs.docker.com/build/buildx/) | `runtime = "docker"` |
+
+Check the selected runtime from the same terminal that will start WeBridge:
+
+```powershell
+# Windows / WSLC
+wsl --version
+wslc --help
+```
+
+```sh
+# Docker
+docker info
+docker buildx version
+```
+
+Workers target **linux/amd64**. ARM hosts require amd64 emulation; WeChat and debugger compatibility under emulation has not been verified. Docker must run locally: WeBridge connects to the ports it publishes on `127.0.0.1`, so remote Docker daemons are not supported.
+
+Normal use does not require a host Node.js installation or a separate frontend build. Worker image builds compile the Go and Node components inside the image. The build environment needs network access to base images, Go modules, npm/Yarn packages, Debian packages and the official WeChat download.
+
+### 2. Get the source and configure it
+
+```sh
+git clone https://github.com/QinYuuuu/WeBridge.git
+cd WeBridge
+```
+
+For a first installation, copy [config.example.toml](config.example.toml) to `config.toml`. Preserve your existing configuration on upgrades.
+
+PowerShell:
+
+```powershell
+Copy-Item config.example.toml config.toml
+```
+
+Linux shell:
+
+```sh
+cp config.example.toml config.toml
+```
+
+Edit `config.toml`. The example uses WSLC; **change `runtime` to `"docker"` when using Docker**.
+
+```toml
+port = 3780
+runtime = "wslc" # Use "docker" for Docker Engine / Docker Desktop.
+db_path = ""
+
+WEBRIDGE_API_KEY = ""
+MCP_TOKEN = ""
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `port` | Control-center port; defaults to `3780`, always bound to `127.0.0.1` |
+| `runtime` | `wslc` or `docker`; when omitted, Windows defaults to WSLC and other platforms to Docker |
+| `db_path` | SQLite path; empty selects `.webridge/instances-wslc.db` or `.webridge/instances-docker.db` |
+| `WEBRIDGE_API_KEY` | Required credential for control-center requests to the Worker HTTP API |
+| `MCP_TOKEN` | Required, separate credential for direct access to each Worker's MCP bridge |
+
+Set two independent random credentials in the file, or use the environment-variable examples below. Non-empty environment variables override file values. These credentials secure Worker connections; they do not add a login to the management console. Configuration is read from the working directory at startup, so restart the control center after editing it.
+
+### 3. Start the control center
+
+Run from the **repository root**. If you already saved both credentials in `config.toml`, run only `go run ./apps/server`. Otherwise, these examples set them for the current shell session.
+
+PowerShell (WSLC or Docker):
+
+```powershell
+$env:WEBRIDGE_API_KEY = [guid]::NewGuid().ToString("N")
+$env:MCP_TOKEN = [guid]::NewGuid().ToString("N")
+go run ./apps/server
+```
+
+Linux shell (Docker; uses OpenSSL to generate credentials):
+
+```sh
+export WEBRIDGE_API_KEY="$(openssl rand -hex 32)"
+export MCP_TOKEN="$(openssl rand -hex 32)"
+go run ./apps/server
+```
+
+Open [http://127.0.0.1:3780](http://127.0.0.1:3780), or the port you configured. The console automatically selects English or Simplified Chinese from your browser preferences; use the header selector to change it.
+
+For repeated use, you can compile the control center once:
+
+```powershell
+# Windows
+go build -o webridge-server.exe ./apps/server
+.\webridge-server.exe
+```
+
+```sh
+# Linux
+go build -o webridge-server ./apps/server
+./webridge-server
+```
+
+A compiled server does not need Go to run, but still needs the selected container CLI, configuration and repository build sources. Keep `apps/worker/` and `third_party/` available and keep the working directory at the repository root so **Build Worker image** can find them.
+
+### 4. Build the Worker image
+
+In the console, choose **Build Worker image → Start build**. Wait for the build to succeed before starting an instance. The build creates `webridge/wechat:local`, including WeChat, the Worker, WMPFDebugger and the MCP bridge. No prebuilt WeChat image is needed.
+
+Closing the dialog leaves the build running; **View build progress** reopens its log. Exiting the control center cancels an active build. Builds use fresh downloads with the cache disabled. An existing compatible local image can be reused. WSLC and Docker use separate image stores, so build again after switching runtimes.
+
+### Sign in and use an instance
+
+1. Choose **Create instance**, enter a name and optionally enable debug logs. New instances are stopped by default.
+2. Choose **Start** and wait for **Running**, then open **Details & login**.
+3. Choose **Open preview**, scan the QR code with WeChat on your phone and confirm sign-in. If WeChat shows a saved-account screen, use **Take control** to continue its login flow.
+4. Verify the current account in the WeChat main window. **Take control** lets you operate WeChat, open Mini Programs and use full screen. **Release control** restores read-only preview.
+
+Only one page can control an instance at a time. Closing preview leaves WeChat running. Debug logs may contain application data; enable them when troubleshooting. See the [Worker and preview guide](docs/wechat-launch.zh-CN.md) for implementation details and checks.
+
+## Data and upgrades
+
+| Action | Result |
+| --- | --- |
+| Stop an instance | Closes preview/control sessions and stops the container, preserving its WeChat data |
+| Start it again | Reuses the container and its original image, credentials and port mappings; WeChat may request sign-in again |
+| Delete an instance | Removes the container and its WeChat data; the deleted instance cannot be restarted |
+| Close the control center | Leaves running instance containers running |
+| Rebuild the Worker image | Makes the new image available to new containers; existing containers keep their original image |
+
+SQLite holds instance metadata, operation history and saved container credentials. WeChat data lives in each container's writable layer, with no data volume mounted. **Copying SQLite alone does not back up WeChat data.** Use one control-center process per database, and separate databases for different runtimes or Docker daemons.
+
+After updating the source, restart or rebuild the control center. If Worker or bundled debugger code changed, rebuild the Worker image and create a new instance to use it. Changing server credentials affects newly created instances; existing ones retain their saved credentials. Deleting an old instance discards its data, so validate the replacement first.
+
+## Connect an AI agent
+
+Use the platform's Streamable HTTP MCP endpoint: `http://127.0.0.1:3780/mcp`. Replace the port if you changed it. Clients that accept `mcpServers` can use:
+
+```json
+{
+  "mcpServers": {
+    "webridge": {
+      "type": "http",
+      "url": "http://127.0.0.1:3780/mcp"
+    }
+  }
+}
+```
+
+1. Start an instance, sign in and open a Mini Program in WeChat.
+2. Ask the agent to call `list_instances` and select the intended instance ID.
+3. Refresh the client's tool list after an instance starts. Worker tools retain their original names and arguments, with a required `instance_id` for routing. Call `wmpf_start` for that instance to connect its debugger.
+
+The platform always exposes `list_instances`, `get_instance` and `wmpf_status`; additional tools are discovered from reachable running Workers. The platform endpoint requires no token. The control center uses each instance's saved credentials when forwarding requests. Direct Worker MCP access requires that Worker's token. See the [MCP guide](docs/wmpf-debugger.zh-CN.md#平台-mcp) for direct connections and debugging details.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Startup says credentials are required | Set both `WEBRIDGE_API_KEY` and `MCP_TOKEN` in the root `config.toml` or the launching shell |
+| Runtime unavailable | Run `wslc --help` or `docker info` in that same shell; for Docker, verify Linux container mode and a local daemon |
+| Image unavailable or build failed | Build the Worker image in the selected runtime and inspect the log; verify network access to the build dependencies |
+| Mini Programs or web links do not open in an older container | Update the control center and create a new instance; restarting preserves the old container settings |
+| No Mini Program debugging tools / CDP connection | Open a Mini Program, refresh the MCP tool list and check the [debugger status and version compatibility](docs/wmpf-debugger.zh-CN.md#故障排查) |
 
 ## Screenshots
 
@@ -38,95 +225,42 @@ These screenshots were captured from a running local WSLC control center. They s
 
 ![Live Mini Program preview with placeholder application names, icons and content](docs/screenshots/mini-program_en.PNG)
 
-## Run locally
-
-Use the Go toolchain in [go.work](go.work) and the [native WSLC CLI](https://learn.microsoft.com/en-us/windows/wsl/wsl-container) on Windows. Local Docker Engine / Docker Desktop in Linux container mode is also supported, with the Docker CLI and Buildx installed. Set `runtime = "docker"` at the top level of `config.toml` to select Docker. Windows defaults to WSLC; other platforms default to Docker. Copy [config.example.toml](config.example.toml) to `config.toml`. Both `WEBRIDGE_API_KEY` and `MCP_TOKEN` are required. Set two independent random values at the top level of `config.toml`. A non-empty environment variable overrides its matching file value. To use credentials for this PowerShell session only, run the following commands from the repository root.
-
-```powershell
-$env:WEBRIDGE_API_KEY = [guid]::NewGuid().ToString("N")
-$env:MCP_TOKEN = [guid]::NewGuid().ToString("N")
-go run ./apps/server
-```
-
-Open the [console](http://127.0.0.1:3780), choose **构建 Worker 镜像**, then click **开始构建**. Close and reopen the dialog to check progress. Skip this step if you already have a local `webridge/wechat:local` image with the `webridge.worker.port`, `webridge.worker.environment=1` and `webridge.wmpf.port` labels.
-
-Each build needs network access. The server stages the source files and invokes the selected container runtime. The Dockerfile downloads Go modules and compiles the Linux amd64 Worker in a Go 1.26.12 build stage, and builds the debugger and MCP bridge in Node stages. The final `webridge/wechat:local` image uses Debian Bookworm slim with system dependencies, WeChat and the compiled artifacts; it does not contain the Go toolchain. Builds disable the cache. Building the Worker image does not require Go on the host; running the server with `go run` still does. A compiled server must also run from the repository root with the build sources present. No prebuilt WeChat image is required. See the [build requirements](docs/wechat-launch.zh-CN.md#准备本地运行环境).
-
-To use multiple instances from one Agent, configure `http://127.0.0.1:3780/mcp`. No platform token is required. Use `list_instances`, then add `instance_id` to any bridge tool's original arguments. The platform discovers all tools from running Workers, preserves their names, parameter schemas and results, and opens and closes the selected Worker's MCP session for each call. See [Platform MCP](docs/wmpf-debugger.zh-CN.md#平台-mcp).
-
-For clients that support the `mcpServers` format, add the following to your MCP configuration (for example, `.mcp.json`):
-
-```json
-{
-  "mcpServers": {
-    "wmpf-mcp": {
-      "type": "http",
-      "url": "http://127.0.0.1:3780/mcp"
-    }
-  }
-}
-```
-
-The service listens on loopback. The management UI, REST API and platform MCP endpoint have **no user authentication**. Anyone with access to the port can manage every instance and rebuild the local image. Keep it local.
-
-At startup the server reads `config.toml` from the working directory and uses defaults for non-credential settings if the file is missing. Set `port` (default `3780`), `runtime` and `db_path` at the top of the file as shown in [config.example.toml](config.example.toml). Restart the server after editing. The `PORT` environment variable and the `-runtime` and `-db` flags are no longer used.
-
-Instances start in `STOPPED`. An instance becomes `RUNNING` after a successful health check. The details dialog checks login status about every five seconds even with preview off. The Worker infers `LOGGED_IN` from the main WeChat window and `LOGGED_OUT` from the sign-in window. Ambiguous cases return `UNKNOWN`.
-
-**Stopping an instance preserves its container and local WeChat data.** The console closes previews and control sessions and runs `wslc stop` or `docker stop`. The next start uses the selected runtime's `start` command with the original image, saved environment and port bindings. WeChat may still require sign-in. Closing the server leaves containers running.
-
-Choose **删除** to close previews and control sessions, remove the container and its local WeChat data, and remove the instance from the list. You cannot restart a deleted ID. If cleanup fails, the instance stays visible so you can retry. SQLite retains the instance marked as deleted and its operation history.
-
-Use a single server process per SQLite file. When `db_path` is empty, WSLC uses `.webridge/instances-wslc.db` and Docker uses `.webridge/instances-docker.db`. On startup the controller checks container identity and resumes pending lifecycle operations.
-
-Docker uses the context / daemon selected in the server's environment. Its published loopback ports must be reachable from the local server; remote Docker hosts are not supported. Docker builds target `linux/amd64` and load the image into the selected daemon. WSLC and Docker have separate images and instances, so build the image again after switching runtimes. The server continues to run on the host.
-
-## Worker HTTP
-
-The control center reads `WEBRIDGE_API_KEY` and `MCP_TOKEN` from `config.toml` or the environment and saves them with each new instance. The selected runtime passes the saved variables into the container; no Worker configuration file is mounted. Worker port `23100` is mapped to a random port on `127.0.0.1`. Find it with `wslc container ls` or `docker container ls`. Changing the server credentials affects newly created instances after a server restart. Existing instances keep their saved credentials, which the server also uses for status, preview and control requests.
-
-`GET /health` checks X11 and the WeChat process. Send `Authorization: Bearer <API_KEY>` for `GET /v1/wechat/status` (JSON) and `GET /v1/wechat/frame` (PNG). The worker composites verified WeChat windows, including pop-ups and supported WeChatAppEx windows, in stacking order. PNG previews are read-only by default. A frame may contain a sign-in code or private conversations. Keep it in memory. This key protects only the worker endpoints. The management REST API has no authentication.
-
-The [server client](apps/server/builder/worker/client.go) discovers the current container loopback port when reading a running instance with a configured key. `GET /v1/instances/{id}` includes a live `wechat` object or a separate `worker_error`. List requests skip Worker calls. The server uses each instance’s saved key even after its own environment changes.
-
-Open **详情与登录 → 开启预览** on a running instance. Scan the code using WeChat and confirm on your phone. The read-only preview may show private conversations. Check the account yourself. The checkbox is local to the preview. QR detection cannot confirm sign-in or expiry. Closing the preview leaves WeChat running.
-
-Choose **接管操作** for exclusive keyboard and pointer control of the instance’s entire virtual display. **退出接管** returns to PNG previews. The Worker starts TigerVNC on demand with a private Unix socket. The embedded noVNC client connects through the control center. Rebuild the image and start a fresh instance to enable control on older installations. Rebuild bundled client assets with `npm ci` and `npm run build:novnc` after upgrading noVNC.
-
-If Mini Programs and web links do nothing when clicked, older containers may be unable to start WeChatAppEx. Restart the updated control center and create a new instance. You can reuse the current Worker image. Restarting an old instance preserves its original container settings and WeChat data.
-
-**Workers include mini program debugging by default.** Set `WEBRIDGE_API_KEY` and a separate private random `MCP_TOKEN` in `config.toml` or the server environment, restart the platform, rebuild the Worker image, and create a new instance. That container also runs WMPFDebugger and a loopback MCP bridge; `GET /v1/instances/{id}` returns its token-bearing `wmpf.mcp_url` for Codex or Claude. The platform saves the supplied container environment with each instance and reuses it on later starts. Old instances need to be recreated to receive the required ports, capabilities and token. See [the WMPF guide](docs/wmpf-debugger.zh-CN.md).
-
-Use a random per-page UUID in `X-Preview-Token` for all three preview requests. POST `{}` to `/v1/instances/{id}/previews` with an idempotency key. GET `/v1/instances/{id}/previews/{preview_id}/frame` for a non-cacheable PNG. DELETE `/v1/instances/{id}/previews/{preview_id}` to close it. For control, open a same-origin WebSocket at `/v1/instances/{id}/previews/{preview_id}/control`, send the page token as the first text message, then use binary RFB frames. The 10-minute limit includes control time. Idle previews expire after 90 seconds without requests or an active control connection. Any local client can start a preview and take control.
-
 ## API
 
-| Request | Response |
-| --- | --- |
-| `POST /v1/worker-image/build` | WSLC and Docker. Send `{}` to start a build or join the active one. Returns 202 with the build state and log |
-| `GET /v1/worker-image/build` | Latest build state and last 16 KiB of output, held in memory until the next build or server restart |
-| `POST /v1/instances` | 201 with instance details. Send `{"name":"Example"}` or `{}`. Maximum name length is 64 characters |
-| `GET /v1/instances` | Runtime and items |
-| `GET /v1/instances/{id}` | Desired and observed state, generation and last error |
-| `POST /v1/instances/{id}/start`, `POST /v1/instances/{id}/stop` | Send `{}`. Returns 202 with the operation and its `Location` |
-| `DELETE /v1/instances/{id}` | Send a 16–200 byte `Idempotency-Key` without a body. Returns 202 and the operation `Location`. After success, GET returns 404 for the instance. Retrying DELETE with the same key returns the original operation |
-| `GET /v1/operations/{id}` | Status of the operation, including `UNKNOWN_EFFECT` if the outcome could not be confirmed |
+The management API uses the control-center address. It is separate from the authenticated Worker HTTP API described in the [Worker guide](docs/wechat-launch.zh-CN.md#worker-http).
 
-POST requests require `Content-Type: application/json` and a 16–200 byte `Idempotency-Key`. Reuse the key to retrieve the same operation for that instance and action. Changing the name for a creation key or submitting a new action while another is pending returns 409.
+| Request | Behavior |
+| --- | --- |
+| `GET /v1/instances` | List instances and the selected runtime |
+| `POST /v1/instances` | Create an instance, e.g. `{"name":"Example","wmpf_debug_main":false}`; names are limited to 64 characters |
+| `GET /v1/instances/{id}` | Read instance and live WeChat status; includes `worker_error` if the Worker cannot be queried |
+| `POST /v1/instances/{id}/start`, `POST /v1/instances/{id}/stop` | Submit `{}`; return an operation and its `Location` |
+| `DELETE /v1/instances/{id}` | Schedule container and instance removal |
+| `GET /v1/operations/{id}` | Read an operation's progress and result |
+| `GET`, `POST /v1/worker-image/build` | Read build status/logs, or submit `{}` to start a build |
+| `POST /v1/instances/{id}/previews` | Create a preview session |
+| `GET /v1/instances/{id}/previews/{preview}/frame` | Fetch a PNG frame |
+| `GET /v1/instances/{id}/previews/{preview}/control` | Upgrade to a WebSocket for desktop control |
+| `DELETE /v1/instances/{id}/previews/{preview}` | Close a preview and release control |
+
+POST requests use JSON and a 16–200 byte `Idempotency-Key`; deleting an instance also requires that key. Preview creation, frame requests and deletion share a per-page UUID in `X-Preview-Token`; the control WebSocket sends it as its first text message. See the [preview protocol](docs/wechat-launch.zh-CN.md#人工接管) for details.
 
 ## Development
 
-The root [Go workspace](go.work) includes the [Server](apps/server/go.mod) and [Worker](apps/worker/go.mod) modules. Run the commands below from the repository root or use `go test ./...` inside either module. After editing Worker code, rebuild the image and start a new instance. Running containers keep their original image.
-
-[Handlers](apps/server/api/handler/) call [components](apps/server/component/), which coordinate [SQLite](apps/server/builder/store/database/) and [container operations](apps/server/builder/container/). The Go server embeds the [web console](apps/server/web/).
+The [Go workspace](go.work) contains the Server and Worker modules. The web console and noVNC assets are embedded in the server. Node.js 22.13+ is needed for development tooling:
 
 ```sh
-go test ./apps/server/... ./apps/worker/...
-go vet ./apps/server/... ./apps/worker/...
-# Regenerate test doubles from the repository root after editing interfaces listed in .mockery.yaml
-go run github.com/vektra/mockery/v2@v2.53.8
+npm ci
+npm run check
+npm test
+npm run test:web
+npm run validate
 ```
 
-Mockery writes to [apps/server/_mocks](apps/server/_mocks/). Handler tests mock the component. Component unit tests use only builder mocks for the stores, container runtime and Worker client. SQLite integration tests and the opt-in WSLC test live in [apps/server/tests/integration](apps/server/tests/integration/).
+`test:web` uses Edge, or the browser specified by `CHROME_PATH`. Run `npm run build:novnc` after upgrading noVNC. After changing interfaces listed in `.mockery.yaml`, regenerate mocks with `go run github.com/vektra/mockery/v2@v2.53.8`.
 
-For development tools, install Node.js 22.13+ and run `npm ci`. Use `npm run check`, `npm test`, `npm run test:web` (Edge or `CHROME_PATH`) and `npm run validate`. The [session contract](packages/contracts/openapi.yaml) and its regression fixtures are separate from the running instance API. See the [architecture](docs/architecture.md) for future work.
+The [architecture document](docs/architecture.md) includes future plans. The [historical session contract](packages/contracts/openapi.yaml) is separate from the instance API above.
+
+## License
+
+WeBridge's own code is licensed under the [MIT License](LICENSE). Third-party code and bundled assets retain their respective licenses, including the projects in [third_party/](third_party/README.md), the bridge's [GPL-2.0-only rules](third_party/wmpf-mcp-bridge/third_party/WMPFDebugger-MCP/NOTICE.md), and [noVNC](apps/server/web/vendor/novnc-LICENSE.txt). The MIT License does not grant rights to the WeChat client installed during Worker image builds.
