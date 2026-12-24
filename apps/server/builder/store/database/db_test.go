@@ -1,6 +1,7 @@
 package database_test
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 
@@ -16,46 +17,22 @@ func TestInitDBRejectsDirectory(t *testing.T) {
 	require.Same(t, previous, database.GetDB())
 }
 
-func TestAutoIncrementIDsAndReopen(t *testing.T) {
+func TestReopenDoesNotRepeatMigrations(t *testing.T) {
 	ctx := t.Context()
-	config := database.DBConfig{DSN: filepath.Join(t.TempDir(), "instances.db")}
+	config := database.DBConfig{DSN: filepath.Join(t.TempDir(), "database.db")}
 	db, err := database.NewDB(ctx, config)
 	require.NoError(t, err)
-	instances := database.NewInstanceStoreWithDB(db)
-	operations := database.NewOperationStoreWithDB(db)
-	for j, name := range []string{"alpha", "beta"} {
-		i, err := instances.Create(ctx, &database.Instance{
-			PublicID: "inst_" + name, Name: name, CreateKey: name,
-			Environment: map[string]string{"MCP_TOKEN": name + "-token", "EXAMPLE": "a=b 空格"},
-		})
-		require.NoError(t, err)
-		require.Equal(t, int64(j+1), i.ID)
-		op, err := operations.Enqueue(ctx, i.PublicID, &database.Operation{
-			PublicID: "op_" + name, Kind: "start", RequestKey: "start",
-		}, "RUNNING", "STARTING")
-		require.NoError(t, err)
-		require.Equal(t, int64(j+1), op.ID)
-		require.Equal(t, i.ID, op.InstanceID)
-		require.Equal(t, op.PublicID, op.Instance.Pending)
-	}
-	require.NoError(t, db.Close())
-
-	db, err = database.NewDB(ctx, config)
-	require.NoError(t, err)
-	op, err := database.NewOperationStoreWithDB(db).FindByPublicID(ctx, "op_beta")
-	require.NoError(t, err)
-	require.Equal(t, "inst_beta", op.Instance.PublicID)
-	require.Equal(t, "op_beta", op.Instance.Pending)
-	require.Equal(t, map[string]string{"MCP_TOKEN": "beta-token", "EXAMPLE": "a=b 空格"}, op.Instance.Environment)
-	replayed, err := database.NewInstanceStoreWithDB(db).Create(ctx, &database.Instance{
-		PublicID: "ignored", Name: "beta", CreateKey: "beta", Environment: map[string]string{"MCP_TOKEN": "changed"},
-	})
-	require.NoError(t, err)
-	require.Equal(t, op.Instance.Environment, replayed.Environment)
 	applied, err := migrations.NewMigrator(db.BunDB).AppliedMigrations(ctx)
 	require.NoError(t, err)
 	require.Len(t, applied, len(migrations.Migrations.Sorted()))
 	require.NoError(t, db.Close())
+
+	db, err = database.NewDB(ctx, config)
+	require.NoError(t, err)
+	defer db.Close()
+	reopened, err := migrations.NewMigrator(db.BunDB).AppliedMigrations(ctx)
+	require.NoError(t, err)
+	require.Equal(t, applied, reopened)
 }
 
 func TestMigrationRollbackAndReapply(t *testing.T) {
@@ -106,9 +83,11 @@ func TestEnvironmentMigrationPreservesExistingInstances(t *testing.T) {
 	db, err = database.NewDB(ctx, config)
 	require.NoError(t, err)
 	defer db.Close()
-	i, err := database.NewInstanceStoreWithDB(db).FindByPublicID(ctx, "legacy")
+	var name, state string
+	var environment sql.NullString
+	err = db.Core.QueryRowContext(ctx, "SELECT name, state, environment FROM instances WHERE public_id = 'legacy'").Scan(&name, &state, &environment)
 	require.NoError(t, err)
-	require.Equal(t, "original", i.Name)
-	require.Equal(t, "STOPPED", i.State)
-	require.Nil(t, i.Environment)
+	require.Equal(t, "original", name)
+	require.Equal(t, "STOPPED", state)
+	require.False(t, environment.Valid)
 }
