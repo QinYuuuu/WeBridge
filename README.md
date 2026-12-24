@@ -8,27 +8,35 @@ Manage isolated instances and preview the WeChat window in a browser. The [Worke
 
 ## Screenshots
 
-These screenshots were captured from a running local WSLC control center. They show instance management, creation options, the image build dialog, and live preview and desktop control of WeChat for Linux. Avatars, account names and instance names have been replaced with placeholders.
+These screenshots were captured from a running local WSLC control center. They show instance management, creation options, the image build dialog, and live preview and desktop control of WeChat for Linux. Avatars, account names, instance names, contacts and message previews have been replaced with placeholders. Mini Program names, icons and content are also anonymized.
 
 **Instance management** — View instance states, start or stop instances, and open their details.
 
-![Instance management with two running WSLC instances](docs/screenshots/instances_zh-CN.PNG)
+![Instance management with two running WSLC instances](docs/screenshots/instances_en.PNG)
 
 **Create an instance** — Choose a name and optionally enable Mini Program debug logs.
 
-![Create an instance with a name field and optional debug logging](docs/screenshots/create-instance_zh-CN.PNG)
+![Create an instance with a name field and optional debug logging](docs/screenshots/create-instance_en.PNG)
 
 **Build the Worker image** — Start a build in the browser and follow its progress and logs. The screenshot shows the dialog before a build starts.
 
-![Worker image build dialog in a WSLC environment](docs/screenshots/worker-image-build_zh-CN.PNG)
+![Worker image build dialog in a WSLC environment](docs/screenshots/worker-image-build_en.PNG)
 
 **Details and login** — Check the WeChat process, window and login status alongside a live preview of the sign-in window.
 
-![Instance details with a live read-only preview of the WeChat sign-in window](docs/screenshots/instance-details_zh-CN.PNG)
+![Instance details with a live read-only preview of the WeChat sign-in window](docs/screenshots/instance-details_en.PNG)
 
 **Desktop control** — Control the instance's entire virtual desktop in the browser with mouse, keyboard and full-screen support.
 
-![Live WeChat virtual desktop with full-screen and release-control buttons](docs/screenshots/desktop-control_zh-CN.PNG)
+![Live WeChat virtual desktop with full-screen and release-control buttons](docs/screenshots/desktop-control_en.PNG)
+
+**Signed-in WeChat** — Preview the main WeChat panel and verify the instance's signed-in status.
+
+![Signed-in WeChat main panel with anonymized contacts and message previews](docs/screenshots/wechat-panel_en.PNG)
+
+**Mini Programs** — Preview an open Mini Program alongside the WeChat window.
+
+![Live Mini Program preview with placeholder application names, icons and content](docs/screenshots/mini-program_en.PNG)
 
 ## Run locally
 
