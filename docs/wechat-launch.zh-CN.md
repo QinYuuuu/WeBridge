@@ -6,7 +6,7 @@
 
 安装 [go.work](../go.work) 指定的 Go 工具链和 WSLC。WSLC 从 Amazon ECR Public 获取 `public.ecr.aws/docker/library/debian:bookworm-slim`，Go 按本机模块代理配置下载缺少的依赖。无需提前构建或导入微信镜像。
 
-每次构建使用 `wslc build --no-cache`，需要访问 Debian 软件源和微信官网。[Dockerfile](../apps/worker/Dockerfile) 会校验微信安装包的 SHA-256。如果上游替换安装包导致校验失败，请先核实新版本和来源，再更新文件中的版本说明与校验值。
+每次构建使用 `wslc build --no-cache`，需要访问 Debian 软件源和微信官网。[Dockerfile](../apps/worker/Dockerfile) 从官方地址下载并安装当前的 Linux x86_64 微信安装包，不固定 SHA-256、微信版本或 WMPF 版本。上游更新安装包后，重新构建会安装新版；小程序调试仍需匹配的调试器配置，详见[版本绑定](wmpf-debugger.zh-CN.md#版本绑定)。
 
 ## Worker HTTP
 

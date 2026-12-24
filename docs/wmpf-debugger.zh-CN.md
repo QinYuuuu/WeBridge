@@ -108,11 +108,9 @@ WMPFDebugger 是 GPLv2，bridge 是 MIT。构建镜像会把对应许可证放�
 
 ## 版本绑定
 
-镜像内的微信包由 SHA-256 固定为 4.1.13.29，对应 WMPF `2.5.6.26281`。`Dockerfile` 在安装后校验这个版本号，`third_party/WMPFDebugger/frida/config/linux/addresses.26281.json` 提供对应的 hook 偏移。升级微信安装包时：
+`Dockerfile` 从官方地址安装当前的 Linux x86_64 微信安装包，不再固定或校验安装包哈希、微信版本、架构字段和 WMPF 版本。已有的 `third_party/WMPFDebugger/frida/config/linux/addresses.26281.json` 对应 WMPF `2.5.6.26281`（WeChat 4.1.13.29）；上游更新后，小程序调试仍依赖与新版本匹配的调试器配置。
 
-1. 更新 `WECHAT_SHA256`；
-2. 用新的 `WeChatAppEx` 重新确认版本号和偏移；
-3. 没有对应配置时，调试器会报 `version config not found`，但微信、预览和登录不受影响。
+重新构建安装新版后，应验证登录状态识别、预览、接管和小程序调试。没有对应调试器配置时，小程序调试不可用。
 
 ## 故障排查
 

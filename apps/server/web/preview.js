@@ -58,13 +58,9 @@ export function openDetails(item, labels, faults) {
   let objectURL
   let ready = false
   let loginState
-  const checked = el('checked-account')
   function showLogin() {
     const label = loginState ? loginLabels[loginState] || '未确认' : '—'
     text('login', active?.qr ? '可见登录二维码' : label)
-    const canCheck = objectURL && !active?.qr && (loginState === 'LOGGED_IN' || loginState === 'UNKNOWN')
-    el('account-check').hidden = !canCheck
-    if (!canCheck) checked.checked = false
   }
   text('instance-title', item.name || '未命名实例')
   text('instance-id', item.instance_id)
@@ -170,9 +166,6 @@ export function openDetails(item, labels, faults) {
       objectURL = nextURL
       nextURL = undefined
       session.qr = response.headers.get('X-WeBridge-Login-QR') === 'visible'
-      const size = image.naturalWidth + 'x' + image.naturalHeight
-      if (size !== session.size) checked.checked = false
-      session.size = size
       showLogin()
       text('preview-state', session.qr ? '请用手机微信扫码' : '实时预览 · 以微信画面为准')
     } catch (error) {
