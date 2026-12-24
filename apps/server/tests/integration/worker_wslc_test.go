@@ -109,6 +109,32 @@ func TestWSLCWorker(t *testing.T) {
 			require.EqualValues(check, status.Window.Width, cfg.Width)
 			require.EqualValues(check, status.Window.Height, cfg.Height)
 		}, 20*time.Second, 300*time.Millisecond)
+		// WeChat preloads the mini program / browser runtime before login.
+		// A healthy login window alone doesn't catch a crashing zygote.
+		const appExProbe = `
+wechat=$(pgrep -x wechat)
+browser=$(pgrep -x -P "$wechat" WeChatAppEx)
+pgrep -x -P "$browser" WeChatAppEx >/dev/null
+for pid in "$wechat" "$browser"; do
+    status=/proc/$pid/status
+    grep -Eq '^Uid:[[:space:]]+10001[[:space:]]' "$status"
+    grep -Eq '^NoNewPrivs:[[:space:]]+1$' "$status"
+    grep -Eq '^CapEff:[[:space:]]+0+$' "$status"
+    grep -Eq '^CapPrm:[[:space:]]+0+$' "$status"
+done
+echo "$browser"`
+		probe := func() string {
+			out, err := exec.CommandContext(ctx, "wslc.exe", "exec", containerID, "sh", "-ec", appExProbe).Output()
+			if err != nil {
+				return ""
+			}
+			return strings.TrimSpace(string(out))
+		}
+		var browserPID string
+		require.Eventually(t, func() bool {
+			browserPID = probe()
+			return browserPID != ""
+		}, 10*time.Second, 300*time.Millisecond, "WeChatAppEx sandbox failed to start")
 		// Only the temporary test container is inspected. No desktop pixels
 		// are read through VNC or written to disk.
 		checkVNC := func(want bool) {
@@ -134,6 +160,7 @@ func TestWSLCWorker(t *testing.T) {
 		require.NoError(t, c.ClosePreview(instance.ID, preview.ID, token))
 		checkVNC(false)
 		require.NoError(t, control.Close())
+		require.Equal(t, browserPID, probe(), "WeChatAppEx exited or restarted during control")
 		preview, err = c.OpenPreview(ctx, instance.ID, token, uuid.NewString())
 		require.NoError(t, err)
 		oldPreview = preview.ID

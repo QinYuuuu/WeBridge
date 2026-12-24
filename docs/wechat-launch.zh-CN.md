@@ -76,6 +76,14 @@ Worker 按需启动 `X0tigervnc` 共享已有 Xvfb。只监听私有目录内的
 
 `go test -tags "browser,wslc" -run '^TestWSLCPreview$' -count=1 -v ./apps/server/tests/e2e` 使用临时数据库和本机镜像测试桌面、移动端宽度下的详情、扫码画面、接管、返回只读和关闭预览，并在桌面宽度验证全屏和双页面互斥。真实容器测试禁用页面截图。该测试不执行手机确认，登录后的窗口切换和账号核对仍需人工验收。
 
+### 小程序和内置浏览器
+
+两者依赖微信启动的 `WeChatAppEx`。旧容器中，即使主窗口和 HTTP 健康检查正常，网页运行时也可能在创建沙箱时因 `Operation not permitted` 退出。更新并重启控制中心后，新建实例即可应用新的 WSLC 参数。现有容器的参数不会随重启改变。
+
+创建容器时，控制中心先用 `--cap-drop ALL` 移除默认能力，再把 `SYS_ADMIN` 和 `SYS_CHROOT` 加入能力边界集，让本机 WSLC 允许沙箱创建命名空间和执行 chroot。这会放宽容器的系统调用限制。镜像原命令由 UID/GID 10001 经 `setpriv --no-new-privs` 启动，保留 Chromium 沙箱。集成测试检查微信和网页运行时的有效能力集及许可能力集均为空，并检查网页运行时子进程在接管前后仍存在。详见 [Linux no_new_privs 说明](https://docs.kernel.org/userspace-api/no_new_privs.html)。
+
+登录后，在「接管操作」中分别打开一个小程序和一个微信内置浏览器链接，检查弹窗可见且可操作。保持弹窗打开并退出接管，检查只读预览中的位置和遮挡关系。
+
 ## Linux 容器的启动顺序
 
 1. **取得实例使用权**。调度器核对 `instance_id`、期望状态和现有容器。已有运行中的容器时复用它。复用相同请求的操作记录，避免并发拉起微信。
