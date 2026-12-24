@@ -1,6 +1,7 @@
 package component
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -48,9 +49,10 @@ func newFixture(t *testing.T) *componentFixture {
 
 func TestCreate(t *testing.T) {
 	f := newFixture(t)
+	f.environment = map[string]string{"MCP_TOKEN": "saved-token"}
 	ctx := t.Context()
 	f.instances.EXPECT().Create(ctx, mock.MatchedBy(func(i *database.Instance) bool {
-		return i.CreateKey == "key" && i.Name == "alpha" && strings.HasPrefix(i.PublicID, "inst_")
+		return i.CreateKey == "key" && i.Name == "alpha" && strings.HasPrefix(i.PublicID, "inst_") && i.Environment["MCP_TOKEN"] == "saved-token"
 	})).Return(&database.Instance{PublicID: "a", Name: "alpha", State: "STOPPED"}, nil).Once()
 	item, err := f.Create(ctx, "key", "  alpha  ")
 	require.NoError(t, err)
@@ -113,7 +115,8 @@ func TestStopAndResumeContainer(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	spec := container.Spec{InstanceID: "a"}
-	item := types.Instance{ID: "a", Desired: "STOPPED"}
+	item := types.Instance{ID: "a", Desired: "STOPPED", Environment: map[string]string{"MCP_TOKEN": "saved-token"}}
+	f.environment = map[string]string{"MCP_TOKEN": "changed-token"}
 	running := container.State{Exists: true, Running: true, Ready: true, BootID: "id@first"}
 	stopped := container.State{Exists: true, BootID: "id@first"}
 	f.runtime.EXPECT().Inspect(ctx, spec).Return(running, nil).Once()
@@ -127,9 +130,22 @@ func TestStopAndResumeContainer(t *testing.T) {
 	}
 	item.Desired = "RUNNING"
 	running.BootID = "id@second"
-	f.runtime.EXPECT().Start(ctx, spec).Return(nil).Once()
+	startSpec := spec
+	startSpec.Environment = item.Environment
+	f.runtime.EXPECT().Start(ctx, startSpec).Return(nil).Once()
 	f.runtime.EXPECT().Inspect(ctx, spec).Return(running, nil).Once()
 	require.Equal(t, types.Observation{State: "RUNNING", Boot: "id@second"}, f.syncContainer(ctx, item, true))
+}
+
+func TestInstanceEnvironmentIsPrivate(t *testing.T) {
+	i := database.Instance{Environment: map[string]string{"MCP_TOKEN": "private-token"}}
+	item := instanceDTO(i)
+	encoded, err := json.Marshal(item)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "private-token")
+	require.NotContains(t, string(encoded), "Environment")
+	item.Environment["MCP_TOKEN"] = "changed"
+	require.Equal(t, "private-token", i.Environment["MCP_TOKEN"])
 }
 
 func TestFailedAndUnconfirmedStarts(t *testing.T) {

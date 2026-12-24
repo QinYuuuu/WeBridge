@@ -3,6 +3,7 @@ module webridge/apps/worker
 go 1.26.12
 
 require (
+	github.com/BurntSushi/toml v1.6.0
 	github.com/jezek/xgb v1.3.1
 	github.com/stretchr/testify v1.11.1
 )

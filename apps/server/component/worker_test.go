@@ -18,6 +18,34 @@ func runningInstance() database.Instance {
 	return database.Instance{PublicID: "a", Desired: "RUNNING", State: "RUNNING", Boot: "boot1", Generation: 1}
 }
 
+func TestWMPFEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name, boot string
+		port       uint16
+		want       bool
+	}{
+		{"running", "boot1", 61234, true},
+		{"stale container", "boot2", 61234, false},
+		{"unpublished", "boot1", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.wmpf, f.apiKey = true, "worker-key"
+			f.runtime.EXPECT().Inspect(mock.Anything, container.Spec{InstanceID: "a"}).Return(
+				container.State{Exists: true, Running: true, BootID: tc.boot, WMPFPort: tc.port}, nil).Once()
+			i := runningInstance()
+			i.Environment = map[string]string{"MCP_TOKEN": "saved+token&value"}
+			f.environment = map[string]string{"MCP_TOKEN": "new-global-token"}
+			item := f.withWMPF(t.Context(), instanceDTO(i))
+			if tc.want {
+				require.Equal(t, &types.WMPFInfo{Available: true, MCPURL: "http://127.0.0.1:61234/mcp?token=saved%2Btoken%26value"}, item.WMPF)
+			} else {
+				require.Nil(t, item.WMPF)
+			}
+		})
+	}
+}
+
 func TestSkipWorker(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()

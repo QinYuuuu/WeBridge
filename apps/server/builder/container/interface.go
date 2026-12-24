@@ -12,7 +12,8 @@ import (
 )
 
 type Spec struct {
-	InstanceID string
+	InstanceID  string
+	Environment map[string]string
 }
 
 type State struct {
@@ -23,11 +24,14 @@ type State struct {
 	BootID   string
 	// WorkerPort is zero when there is no unique IPv4 loopback binding.
 	WorkerPort uint16
+	// WMPFPort is the loopback MCP binding for debug-enabled containers.
+	WMPFPort uint16
 }
 
 var (
-	ErrMismatch         = errors.New("container identity mismatch")
-	ErrImageUnavailable = errors.New("runtime image unavailable")
+	ErrMismatch             = errors.New("container identity mismatch")
+	ErrImageUnavailable     = errors.New("runtime image unavailable")
+	ErrWMPFImageUnavailable = errors.New("runtime image lacks the WMPF debugger")
 )
 
 type Runtime interface {
@@ -44,7 +48,7 @@ type Runtime interface {
 func NewRuntime(cfg *config.Config) (Runtime, error) {
 	switch cfg.Runtime {
 	case "wslc":
-		return NewWSLC(strings.TrimSpace(cfg.WorkerAPIKey)), nil
+		return NewWSLC(strings.TrimSpace(cfg.WorkerAPIKey), cfg.WMPFEnabled, cfg.WorkerConfig.Path), nil
 	case "docker":
 		return NewDocker(), nil
 	default:

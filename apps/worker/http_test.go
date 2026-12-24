@@ -35,7 +35,7 @@ func (s *testSource) observe(capture bool) (status, []byte) {
 
 func TestWorkerHTTP(t *testing.T) {
 	source := &testSource{}
-	server := routes("token", source)
+	server := routes(workerConfig{APIKey: "token"}, source)
 	get := func(path, auth string, code int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodGet, path, nil)
@@ -75,7 +75,7 @@ func TestWorkerHTTP(t *testing.T) {
 
 func TestMissingAPIKeyDisablesPreview(t *testing.T) {
 	source := &testSource{ready: true}
-	server := routes("", source)
+	server := routes(workerConfig{}, source)
 	for _, path := range []string{"/v1/wechat/status", "/v1/wechat/frame", "/v1/wechat/control"} {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, path, nil)

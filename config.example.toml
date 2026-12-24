@@ -2,5 +2,7 @@ port = 3780
 runtime = "wslc"
 # Leave empty to use .webridge/instances-<runtime>.db.
 db_path = ""
-# Use a private random value in config.toml. Empty disables Worker HTTP access.
-WEBRIDGE_API_KEY = ""
+
+# Relative to this file. Mounted read-only into each new Worker container.
+[worker_config]
+path = "./worker-config.toml"

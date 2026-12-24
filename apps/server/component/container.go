@@ -35,7 +35,9 @@ func (c *instanceComponentImpl) syncContainer(ctx context.Context, i types.Insta
 		return types.Observation{State: "STOPPED"}
 	}
 	if !state.Running && apply {
-		if err = c.runtime.Start(ctx, spec); err != nil {
+		startSpec := spec
+		startSpec.Environment = i.Environment
+		if err = c.runtime.Start(ctx, startSpec); err != nil {
 			return runtimeFailure(i, err)
 		}
 		state, err = c.runtime.Inspect(ctx, spec)
@@ -66,6 +68,8 @@ func runtimeFailure(i types.Instance, err error) types.Observation {
 	switch {
 	case errors.Is(err, container.ErrMismatch):
 		return types.Observation{State: "ERROR", Fault: "CONTAINER_MISMATCH"}
+	case errors.Is(err, container.ErrWMPFImageUnavailable):
+		return types.Observation{State: "ERROR", Fault: "WMPF_IMAGE_UNAVAILABLE"}
 	case errors.Is(err, container.ErrImageUnavailable):
 		return types.Observation{State: "ERROR", Fault: "IMAGE_UNAVAILABLE"}
 	default:

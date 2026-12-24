@@ -1,3 +1,23 @@
+# Build the Linux x64 WMPF debugger (single executable, embeds Frida and the
+# per-version hook configs). Node 24 matches the upstream release workflow.
+FROM public.ecr.aws/docker/library/node:24-bookworm-slim AS wmpfdebugger
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm install -g yarn@1.22.22
+WORKDIR /src
+COPY wmpfdebugger/package.json wmpfdebugger/yarn.lock ./
+RUN yarn install --frozen-lockfile --network-timeout 600000
+COPY wmpfdebugger/ ./
+RUN yarn build && ./dist/wmpfdebugger --help >/dev/null
+
+# Build the MCP bridge and keep only its production dependencies.
+FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS wmpf-mcp
+WORKDIR /src
+COPY wmpf-mcp-bridge/package.json wmpf-mcp-bridge/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY wmpf-mcp-bridge/ ./
+RUN npm run build && npm prune --omit=dev
+
 FROM public.ecr.aws/docker/library/debian:bookworm-slim
 
 # The upstream package only declares its font dependency.
@@ -5,7 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl dbus-daemon fonts-noto-cjk tini \
         xauth x11-utils xvfb libxdamage1 libxrandr2 libjpeg62-turbo \
         libasound2 libatomic1 libegl1 libgbm1 libgl1 libgtk-3-0 libnss3 \
-        libpulse0 libsecret-1-0 libxkbcommon-x11-0 libxss1 libxtst6 \
+        libpulse0 libsecret-1-0 libxkbcommon-x11-0 libxss1 libxtst6 libstdc++6 \
         libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
         libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 \
     && cd /tmp && apt-get download tigervnc-scraping-server \
@@ -15,22 +35,50 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && X0tigervnc -version \
     && rm -rf /tmp/tiger /tmp/tigervnc-scraping-server_*.deb /var/lib/apt/lists/*
 
-# WeChat 4.1.13.29 for Linux x86_64. Tencent updates the file at this URL.
+# WeChat 4.1.13.29 for Linux x86_64 (WMPF 2.5.6.26281). Tencent updates the
+# file at this URL; the WMPFDebugger config is pinned to this build.
 ARG WECHAT_SHA256=d5b21c6e21186a58b2c2fd41712a4ef90f9452735931a6b8500e85c5b0913b0b
 RUN curl -fsSL --retry 3 -o /tmp/wechat.deb \
         https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb \
     && echo "$WECHAT_SHA256  /tmp/wechat.deb" | sha256sum -c - \
     && dpkg -i /tmp/wechat.deb && rm /tmp/wechat.deb \
-    && test -x /usr/bin/wechat
+    && test -x /usr/bin/wechat \
+    && test "$(grep -a -o -E '2\.5\.6\.[0-9]+' /opt/wechat/RadiumWMPF/runtime/WeChatAppEx | head -1)" = "2.5.6.26281"
 
-RUN useradd --create-home --uid 10001 worker
+RUN useradd --create-home --uid 10001 worker \
+    && install -d -o worker -g worker -m 0700 /home/worker/wmpf \
+    && install -d -m 0755 /opt/wmpf-mcp /usr/share/doc/wmpfdebugger /usr/share/doc/wmpf-mcp
+
+# Debugger: self-contained SEA, GPLv2 notice and source pointer.
+COPY --from=wmpfdebugger /src/dist/wmpfdebugger /usr/local/bin/wmpfdebugger
+COPY --from=wmpfdebugger /src/LICENSE /usr/share/doc/wmpfdebugger/LICENSE
+COPY --from=wmpfdebugger /src/README.md /usr/share/doc/wmpfdebugger/README.md
+
+# Bridge: Node runtime, compiled ESM, production dependencies, bundled rules.
+COPY --from=wmpf-mcp /usr/local/bin/node /usr/local/bin/node
+COPY --from=wmpf-mcp /src/package.json /opt/wmpf-mcp/package.json
+COPY --from=wmpf-mcp /src/dist /opt/wmpf-mcp/dist
+COPY --from=wmpf-mcp /src/node_modules /opt/wmpf-mcp/node_modules
+COPY --from=wmpf-mcp /src/rules /opt/wmpf-mcp/rules
+COPY --from=wmpf-mcp /src/third_party /opt/wmpf-mcp/third_party
+COPY --from=wmpf-mcp /src/LICENSE /usr/share/doc/wmpf-mcp/LICENSE
+
+COPY wmpf-boot.sh /usr/local/bin/webridge-wmpf-boot
+RUN chmod 0755 /usr/local/bin/webridge-wmpf-boot /usr/local/bin/wmpfdebugger /usr/local/bin/node \
+    && node --version && /usr/local/bin/wmpfdebugger --help >/dev/null
+
+LABEL webridge.wmpf.port=43827
+LABEL webridge.wmpf=1
+EXPOSE 43827
+
 USER worker
 WORKDIR /home/worker
 ENV DISPLAY=:99 XAUTHORITY=/home/worker/.Xauthority LANG=C.UTF-8
 
-# The host compiles the Worker and sends only the binary as build context.
+# The host compiles the Worker; local configuration is mounted only at runtime.
 ENV WEBRIDGE_WORKER_PORT=23100
 LABEL webridge.worker.port=${WEBRIDGE_WORKER_PORT}
+LABEL webridge.worker.config=/etc/webridge/config.toml
 COPY --chmod=0755 webridge-worker /usr/local/bin/webridge-worker
 HEALTHCHECK --interval=2s --timeout=2s --retries=5 CMD curl --noproxy '*' -fsS --max-time 1 "http://127.0.0.1:$WEBRIDGE_WORKER_PORT/health" >/dev/null
 # A previous shutdown can leave the private display's PID lock behind.

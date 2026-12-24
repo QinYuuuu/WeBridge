@@ -10,13 +10,13 @@
 
 ## Worker HTTP
 
-在仓库根目录的 `config.toml` 顶层填入私有随机字符串作为 `WEBRIDGE_API_KEY`，参考 [config.example.toml](../config.example.toml)。控制中心只从该文件读取密钥，启动新容器时通过 WSLC 将它注入容器内的同名环境变量。已有镜像时可跳过构建。
+在平台 `config.toml` 的 `[worker_config]` 表中设置 `path = "./worker-config.toml"`，参考 [config.example.toml](../config.example.toml)。复制 [worker-config.example.toml](../worker-config.example.toml) 为对应文件，并在其中填入私有随机字符串 `WEBRIDGE_API_KEY`。平台和 Worker 读取同一份配置，WSLC 将文件只读挂载到 `/etc/webridge/config.toml`。密钥不通过环境变量传入，也不进入构建上下文。旧镜像需要重新构建，以支持配置文件读取。
 
 ```powershell
 go run ./apps/server
 ```
 
-打开控制台的 **构建 Worker 镜像**，点击 **开始构建**。Server 交叉编译 Linux amd64 Worker，再由 WSLC 从 Debian 构建 `webridge/wechat:local`。Dockerfile 将 `WEBRIDGE_WORKER_PORT` 固定为 `23100`，供 Worker 和健康检查使用。配置密钥后，Server 根据镜像标签 `webridge.worker.port` 将容器端口映射到本机随机端口，旧镜像仍沿用原端口。没有端口标签的镜像需要重新构建。构建最长运行一小时，关闭页面不影响构建，退出控制中心会中止构建。
+打开控制台的 **构建 Worker 镜像**，点击 **开始构建**。Server 交叉编译 Linux amd64 Worker，再由 WSLC 从 Debian 构建 `webridge/wechat:local`。Dockerfile 将 `WEBRIDGE_WORKER_PORT` 固定为 `23100`，供 Worker 和健康检查使用。配置密钥后，Server 根据镜像标签 `webridge.worker.port` 将容器端口映射到本机随机端口。新容器还要求 `webridge.worker.config` 标签匹配配置挂载位置；旧镜像需要重新构建。构建最长运行一小时，关闭页面不影响构建，退出控制中心会中止构建。
 
 从控制台启动实例。日常使用直接打开浏览器预览即可。若需单独测试 Worker，用 `wslc container ls` 查看端口映射，将示例端口换成本机端口，在 PowerShell 7 的提示中输入配置文件中的密钥。
 
