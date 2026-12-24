@@ -1,10 +1,197 @@
-# WeBridge · Go 控制中心
+# WeBridge
+
+WeBridge 用于在浏览器中管理多个隔离的 Linux 微信实例：扫码登录、实时预览微信和小程序窗口，并通过鼠标键盘接管操作。它还提供统一的 MCP 入口，让 AI Agent 调用各实例内的小程序调试工具。
 
 [English](README.md) | **简体中文**
 
-WeBridge 自有代码采用 [MIT 许可证](LICENSE)。第三方代码和随附资源继续遵循各自的许可证，包括 [third_party/](third_party/README.md) 中的项目、bridge 内附的 [GPL-2.0-only 规则](third_party/wmpf-mcp-bridge/third_party/WMPFDebugger-MCP/NOTICE.md)及 [noVNC](apps/server/web/vendor/novnc-LICENSE.txt)。MIT 许可证不授予对 Worker 镜像构建时安装的微信客户端的任何权利。
+[功能](#功能) · [部署](#部署) · [接入 AI Agent](#接入-ai-agent) · [功能截图](#功能截图)
 
-用浏览器管理实例，用手机微信扫码登录，按需接管实例的虚拟桌面。[Worker 镜像](apps/worker/Dockerfile)包含 Linux 微信和运行依赖。每个容器以普通用户在私有 Xvfb 显示中运行微信。
+## 功能
+
+| 功能 | 可以做什么 |
+| --- | --- |
+| 实例管理 | 创建、启动、停止和删除独立容器，查看实例状态、运行时间和错误 |
+| 登录与预览 | 扫码登录，查看微信主窗口、弹窗，以及受支持的小程序和内置浏览器窗口 |
+| 桌面接管 | 独占接管实例虚拟桌面的鼠标和键盘，支持全屏，退出接管后恢复只读预览 |
+| 小程序调试 | 每个 Worker 内运行 WMPFDebugger 和 MCP bridge，创建实例时可按需开启协议调试日志 |
+| 多实例 MCP | Agent 连接一个入口，发现可用的 Worker 工具，通过 `instance_id` 选择目标实例 |
+| 镜像构建 | 在网页中构建本地 Worker 镜像，查看构建进度和日志 |
+| 中英文界面 | 无需刷新即可切换语言，浏览器记住语言选择 |
+
+微信登录和手机确认仍由用户完成。登录状态来自窗口识别，当前账号需在微信中核对。小程序调试依赖与微信/WMPF 版本匹配的调试器配置。
+
+## 部署
+
+**Go 控制中心运行在宿主机上**，默认通过 `http://127.0.0.1:3780` 提供网页、REST API 和 MCP 入口；控制中心调用本机的 **WSLC 或 Docker**，为每个实例创建一个 Linux Worker 容器。每个 Worker 包含微信、私有 Xvfb 显示、调试器和 MCP bridge。实例记录保存在宿主机的 SQLite 数据库中。
+
+管理网页、REST API 和平台 MCP **没有用户登录鉴权**，仅供本机使用，请勿将端口发布到共享网络或公网。
+
+### 1. 准备运行环境
+
+安装 Git，以及 [go.work](go.work) 指定的 Go 工具链，当前为 **Go 1.26.12**。容器运行时任选一种：
+
+| 运行方式 | 环境要求 | `config.toml` 设置 |
+| --- | --- | --- |
+| Windows + WSLC | WSL 2.9.3 或更高版本，PowerShell 中可调用 `wslc.exe`；安装说明见 [WSL container 官方文档](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container) | `runtime = "wslc"` |
+| 本机 Docker | [Docker Engine](https://docs.docker.com/engine/install/) 或 Linux 容器模式的 Docker Desktop，需有 Docker CLI 和 [Buildx](https://docs.docker.com/build/buildx/) | `runtime = "docker"` |
+
+在准备启动 WeBridge 的同一个终端中，检查所选运行时：
+
+```powershell
+# Windows / WSLC
+wsl --version
+wslc --help
+```
+
+```sh
+# Docker
+docker info
+docker buildx version
+```
+
+Worker 固定使用 **linux/amd64**。ARM 主机需要 amd64 模拟支持，微信和调试器在模拟环境中的兼容性尚未验证。Docker 必须位于本机：控制中心需要连接其发布在 `127.0.0.1` 上的端口，不支持远程 Docker daemon。
+
+日常运行无需在宿主机安装 Node.js，也无需单独构建前端。Worker 镜像会在容器构建阶段编译 Go 和 Node 组件；构建环境需要能访问基础镜像、Go 模块、npm/Yarn 包源、Debian 软件源和微信官方下载地址。
+
+### 2. 获取源码并配置
+
+```sh
+git clone https://github.com/QinYuuuu/WeBridge.git
+cd WeBridge
+```
+
+首次部署时，将 [config.example.toml](config.example.toml) 复制为 `config.toml`。升级已有部署时保留原配置。
+
+PowerShell：
+
+```powershell
+Copy-Item config.example.toml config.toml
+```
+
+Linux Shell：
+
+```sh
+cp config.example.toml config.toml
+```
+
+编辑 `config.toml`。示例使用 WSLC；**使用 Docker 时，将 `runtime` 改为 `"docker"`**。
+
+```toml
+port = 3780
+runtime = "wslc" # Docker Engine / Docker Desktop 使用 "docker"。
+db_path = ""
+
+WEBRIDGE_API_KEY = ""
+MCP_TOKEN = ""
+```
+
+| 配置项 | 含义 |
+| --- | --- |
+| `port` | 控制中心端口，默认 `3780`，始终监听 `127.0.0.1` |
+| `runtime` | `wslc` 或 `docker`；省略时，Windows 默认 WSLC，其他平台默认 Docker |
+| `db_path` | SQLite 路径；留空使用 `.webridge/instances-wslc.db` 或 `.webridge/instances-docker.db` |
+| `WEBRIDGE_API_KEY` | 必填，控制中心访问 Worker HTTP API 的凭据 |
+| `MCP_TOKEN` | 必填，直连 Worker MCP bridge 的另一项独立凭据 |
+
+在文件中填写两个独立的随机凭据，或按下一步通过环境变量设置。非空的同名环境变量优先于文件值。这两项凭据用于 Worker 连接，不会为管理网页增加登录鉴权。配置在启动时从工作目录读取，修改后需重启控制中心。
+
+### 3. 启动控制中心
+
+在**仓库根目录**运行。如果已在 `config.toml` 中保存两项凭据，只需执行 `go run ./apps/server`；否则可使用以下命令，凭据仅在当前终端会话中生效。
+
+PowerShell（WSLC 或 Docker）：
+
+```powershell
+$env:WEBRIDGE_API_KEY = [guid]::NewGuid().ToString("N")
+$env:MCP_TOKEN = [guid]::NewGuid().ToString("N")
+go run ./apps/server
+```
+
+Linux Shell（Docker，使用 OpenSSL 生成凭据）：
+
+```sh
+export WEBRIDGE_API_KEY="$(openssl rand -hex 32)"
+export MCP_TOKEN="$(openssl rand -hex 32)"
+go run ./apps/server
+```
+
+打开 [http://127.0.0.1:3780](http://127.0.0.1:3780)，自定义端口时替换为实际值。网页首次访问时根据浏览器偏好选择简体中文或英文，也可通过页头的语言选择框切换。
+
+经常使用时，可以先编译控制中心，再运行生成的程序：
+
+```powershell
+# Windows
+go build -o webridge-server.exe ./apps/server
+.\webridge-server.exe
+```
+
+```sh
+# Linux
+go build -o webridge-server ./apps/server
+./webridge-server
+```
+
+编译后的程序运行时不需要 Go，但仍需要所选容器 CLI、配置和仓库中的构建源码。保留 `apps/worker/`、`third_party/`，并保持工作目录为仓库根目录，网页中的“构建 Worker 镜像”才能找到构建输入。
+
+### 4. 构建 Worker 镜像
+
+在网页中点击 **构建 Worker 镜像 → 开始构建**，成功后再启动实例。构建会生成 `webridge/wechat:local`，包含微信、Worker、WMPFDebugger 和 MCP bridge，无需自行准备微信基础镜像。
+
+关闭弹窗后构建仍会继续，点击“查看构建进度”可重新查看日志；退出控制中心会中止正在进行的构建。构建禁用缓存并联网下载依赖。已有兼容的本地镜像时可以复用。WSLC 与 Docker 的镜像存储独立，切换运行时后需要分别构建镜像。
+
+## 从浏览器扫码
+
+1. 点击 **创建实例**，填写名称，按需开启调试日志。新实例默认为停止状态。
+2. 点击 **启动**，等待状态变为“运行中”，打开 **详情与登录**。
+3. 点击 **开启预览**，用手机微信扫码并确认登录。如果显示已保存账号页面，可通过“接管操作”继续微信的登录流程。
+4. 在微信主窗口核对当前账号。点击 **接管操作** 后可操作微信、打开小程序和使用全屏；点击 **退出接管** 恢复只读预览。
+
+同一实例同时只允许一个页面接管。关闭预览不会退出微信。调试日志可能包含业务数据，请按需启用。更多实现细节和验收方式见 [Worker 与预览说明](docs/wechat-launch.zh-CN.md)。
+
+## 数据保留与升级
+
+| 操作 | 结果 |
+| --- | --- |
+| 停止实例 | 关闭预览和接管，停止容器，保留容器内的微信数据 |
+| 再次启动 | 复用原容器及其镜像、凭据和端口映射；微信仍可能要求重新登录 |
+| 删除实例 | 移除容器和其中的微信数据，已删除的实例无法再次启动 |
+| 退出控制中心 | 已运行的实例容器继续运行 |
+| 重新构建 Worker 镜像 | 新容器可使用新镜像，已有容器继续使用原镜像 |
+
+SQLite 保存实例信息、操作记录和创建时的容器凭据；微信数据位于各自容器的可写层中，没有挂载数据卷。**只复制 SQLite 并不能备份微信数据。** 每个数据库只运行一个控制中心进程，不同运行时或 Docker daemon 应使用独立数据库。
+
+更新源码后，重启或重新编译控制中心。Worker 或随附调试器有更新时，重新构建 Worker 镜像并创建新实例。修改服务端凭据只影响之后创建的实例，已有实例继续使用保存的凭据。删除旧实例会丢失其中的数据，应先验证替代实例。
+
+## 接入 AI Agent
+
+使用平台的 Streamable HTTP MCP 地址 `http://127.0.0.1:3780/mcp`；自定义端口时替换为实际值。支持 `mcpServers` 的客户端可使用以下配置：
+
+```json
+{
+  "mcpServers": {
+    "webridge": {
+      "type": "http",
+      "url": "http://127.0.0.1:3780/mcp"
+    }
+  }
+}
+```
+
+1. 启动实例，登录微信并打开目标小程序。
+2. 让 Agent 调用 `list_instances`，选择要操作的实例 ID。
+3. 实例启动后刷新客户端工具列表。Worker 工具保持原名和原参数，只额外要求 `instance_id` 来选择目标；对该实例调用 `wmpf_start` 连接调试器。
+
+平台始终提供 `list_instances`、`get_instance` 和 `wmpf_status`，其他工具从可连接的运行中 Worker 动态发现。平台入口无需 token，控制中心转发请求时使用各实例保存的凭据；直连单个 Worker 的 MCP 则需要该实例的 token。直连方式和调试细节见 [MCP 指南](docs/wmpf-debugger.zh-CN.md#平台-mcp)。
+
+## 常见问题
+
+| 现象 | 检查方式 |
+| --- | --- |
+| 启动提示缺少凭据 | 在根目录 `config.toml` 或启动终端中同时设置 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN` |
+| 容器运行环境不可用 | 在同一终端执行 `wslc --help` 或 `docker info`；Docker 需使用本机 daemon 和 Linux 容器模式 |
+| 镜像不可用或构建失败 | 在当前运行时构建 Worker 镜像并查看日志，确认构建依赖的网络访问正常 |
+| 旧容器中无法打开小程序或网页链接 | 更新控制中心并创建新实例；重启会沿用旧容器参数 |
+| 未发现小程序调试工具或 CDP 未连接 | 先打开小程序、刷新 MCP 工具列表，再检查[调试器状态和版本兼容性](docs/wmpf-debugger.zh-CN.md#故障排查) |
 
 ## 功能截图
 
@@ -38,100 +225,42 @@ WeBridge 自有代码采用 [MIT 许可证](LICENSE)。第三方代码和随附�
 
 ![小程序预览：应用名称、图标和内容均已替换为占位信息](docs/screenshots/mini-program_zh-CN.PNG)
 
-## 启动
-
-使用 [go.work](go.work) 指定的 Go 工具链和 [WSL 自带的 `wslc.exe`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container)。也可使用本机 Docker Engine / Docker Desktop（Linux 容器模式，需安装 Docker CLI 和 Buildx），在 `config.toml` 顶层设置 `runtime = "docker"`。Windows 默认使用 WSLC，其他平台默认使用 Docker。首次配置时，将 [config.example.toml](config.example.toml) 复制为 `config.toml`，在文件顶层为 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN` 分别填写独立的随机值。两项均为必填项，非空的同名环境变量优先。若只想在当前 PowerShell 会话中设置凭据，可在仓库根目录运行以下命令。
-
-```powershell
-$env:WEBRIDGE_API_KEY = [guid]::NewGuid().ToString("N")
-$env:MCP_TOKEN = [guid]::NewGuid().ToString("N")
-go run ./apps/server
-```
-
-打开[实例管理页](http://127.0.0.1:3780)，点击 **构建 Worker 镜像**，再点击 **开始构建**。可以关闭弹窗，稍后点击 **查看构建进度** 查看日志。已有带端口标签的 `webridge/wechat:local` 镜像时可直接启动实例。
-
-每次构建都需要联网，无需预先制作微信镜像。Server 准备源码构建上下文，调用选定的容器后端；Dockerfile 在 Go 1.26.12 构建阶段下载模块并编译 Linux amd64 Worker，在 Node 构建阶段编译调试器和 MCP bridge。最终镜像基于 Debian Bookworm slim，安装系统依赖和微信，再复制构建产物，生成 `webridge/wechat:local`。构建禁用缓存，最终镜像不包含 Go 工具链。构建 Worker 镜像不需要本机 Go；使用上面的 `go run` 启动 Server 仍需要本机 Go。使用已编译的 Server 程序时，也需从保留构建源码的仓库根目录启动。详见[构建环境要求](docs/wechat-launch.zh-CN.md#准备本地运行环境)。
-
-**一个 Agent 操作多个实例**。本机客户端直接连接 `http://127.0.0.1:3780/mcp`，无需配置平台密钥。用 `list_instances` 获取实例 ID，在 bridge 工具的原参数中增加 `instance_id` 即可调用。平台动态发现全部 Worker 工具，保留原名、参数定义和返回内容，并自动建立和释放 MCP 会话。详见[平台 MCP](docs/wmpf-debugger.zh-CN.md#平台-mcp)。
-
-支持 `mcpServers` 格式的客户端，可将以下内容添加到 MCP 配置文件（如 `.mcp.json`）：
-
-```json
-{
-  "mcpServers": {
-    "wmpf-mcp": {
-      "type": "http",
-      "url": "http://127.0.0.1:3780/mcp"
-    }
-  }
-}
-```
-
-控制中心仅监听本机回环地址，**管理页面、REST 接口和平台 MCP 均无用户鉴权**。能访问控制中心端口的程序都可以管理全部实例和重新构建本地镜像，请勿对外转发。
-
-服务启动时读取当前工作目录的 `config.toml`，文件不存在时，凭据须通过环境变量提供，其他设置使用默认值。可参考 [config.example.toml](config.example.toml) 在文件开头设置 `port`（默认 `3780`）、`runtime` 和 `db_path`。修改后重启服务。原有的 `PORT` 环境变量及 `-runtime`、`-db` 参数已停用。
-
-- 新实例默认停止。Worker HTTP 健康检查确认私有显示可用且微信主进程运行后，实例进入 `RUNNING`。打开「详情与登录」后，页面约每 5 秒查询一次登录状态，无需开启预览。Worker 识别到微信主窗口时显示「已登录」，识别到登录窗口时显示「未登录」，无法判断时显示「未确认」。
-- **停止实例**会关闭预览和接管，执行 `wslc stop` 或 `docker stop`，保留容器和微信数据。再次启动使用对应后端的 `start`，沿用容器创建时的镜像、环境变量和端口映射。微信是否要求重新登录由客户端决定。退出控制中心不会停止容器。
-- **删除实例**会关闭预览和接管，清理容器及其中的微信数据，并从列表中移除实例。原 ID 无法再次启动。清理失败时实例仍可见，可排除故障后重试。SQLite 保留标记为已删除的实例记录和操作历史。
-- `db_path` 留空时，WSLC 使用 `.webridge/instances-wslc.db`，Docker 使用 `.webridge/instances-docker.db`。每套数据使用一个控制中心进程。启动时会核对实例记录和容器身份，恢复未完成的启动、停止和删除请求。
-
-Docker 使用启动 Server 的终端中选定的 context / daemon，必须能从本机访问其发布到 `127.0.0.1` 的端口，不支持远程 Docker 主机。镜像构建固定使用 `linux/amd64` 并加载到当前 daemon。切换 WSLC 和 Docker 后需要分别构建镜像，两者不共享镜像和实例。Server 仍在宿主机运行。
-
-## 从浏览器扫码
-
-1. 创建并启动实例，选择「详情与登录」。检查微信进程及窗口状态。
-2. 点击「开启预览」。用手机微信扫描窗口中的登录码，在手机上核对设备并确认。登录后画面可能显示聊天内容。
-3. 等待微信主窗口出现，手动核对账号。预览按实际位置和前后顺序显示微信弹窗，以及能核实归属的小程序和内置浏览器窗口。勾选仅在本次预览中有效，不会更改服务端登录状态或授权。
-4. 如需点击弹窗、刷新二维码或操作小程序，点击「接管操作」。画面会切换到实例的完整虚拟桌面，鼠标和键盘操作直接生效。支持全屏，同一实例同时只允许一个页面接管。
-5. 点击「退出接管」恢复只读预览。关闭预览或详情也会释放接管，微信继续运行。单次预览含接管总计最长 10 分钟，未接管时连续 90 秒无请求会失效。
-
-**点击小程序或网页链接没有反应时**，旧容器可能无法启动微信的网页运行时。更新并重启控制中心后，新建实例再登录验证。已有当前版本的 Worker 镜像时无需重新构建。停止再启动旧实例会保留原容器参数，也会保留微信数据。
-
-**Worker 默认包含小程序调试能力**。在 `config.toml` 或 Server 环境变量中设置 `WEBRIDGE_API_KEY` 和独立的随机 `MCP_TOKEN`，重启控制中心、重新构建 Worker 镜像并新建实例。容器会同时运行 WMPFDebugger 和回环 MCP bridge，详情接口返回带 token 的 `wmpf.mcp_url`，供 Codex / Claude 连接。平台传给容器的环境变量随实例保存，后续启动沿用。旧实例需要重新创建才能补上端口、能力和 token。详见[小程序调试与 MCP](docs/wmpf-debugger.zh-CN.md)。
-
-识别到登录码只说明画面中存在对应二维码。扫码、过期、手机确认及账号身份以微信为准。旧镜像缺少 TigerVNC 时接管会失败，仍可使用原来的只读预览。更新控制中心和镜像后，请创建新实例使用新镜像。重新启动旧容器会保留原镜像。
-
-## Worker HTTP
-
-控制中心从 `config.toml` 或环境变量读取 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN`，创建实例时将它们保存到数据库，再传入容器。Worker 不再读取或挂载配置文件。容器内的 `23100` 端口映射到 `127.0.0.1` 的随机端口。修改 Server 的凭据并重启，只影响之后创建的实例；已有实例继续沿用保存的凭据，Server 查询状态、预览和接管操作也使用该实例保存的 API key。
-
-[Server 客户端](apps/server/builder/worker/client.go)通过选定的容器后端自动查找当前容器的回环端口。查询运行中实例的详情时，控制中心使用 `Authorization: Bearer <API_KEY>` 获取实时微信状态。成功时响应包含 `wechat`，失败时包含 `worker_error`，不改变实例启停结果。未配置密钥时跳过查询并禁用预览。实例列表不逐个请求 Worker。详见[调用示例和返回码](docs/wechat-launch.zh-CN.md#worker-http)。
-
 ## 接口
+
+管理 API 使用控制中心地址，与需要凭据的 Worker HTTP API 分开；后者见 [Worker 接口说明](docs/wechat-launch.zh-CN.md#worker-http)。
 
 | 请求 | 行为 |
 | --- | --- |
-| `POST /v1/worker-image/build` | 支持 WSLC 和 Docker。提交 `{}` 启动构建，已有构建进行时复用该任务。返回 202 和构建状态、日志 |
-| `GET /v1/worker-image/build` | 返回最近一次构建状态和最后 16 KiB 日志。启动下一次构建或重启服务时清空 |
-| `POST /v1/instances` | 提交 `{"name":"测试实例","wmpf_debug_main":false}` 或 `{}`，返回 201 和实例信息。名称最长 64 个字符，调试日志默认关闭，可在创建弹窗勾选开启，后续启动沿用 |
-| `GET /v1/instances` | 返回 `runtime` 和 `items` |
-| `GET /v1/instances/{id}` | 返回期望状态、实际状态、运行代次、最近错误和可用的微信状态 |
-| `POST /v1/instances/{id}/start`、`POST /v1/instances/{id}/stop` | 提交 `{}`，返回 202、操作记录和查询地址 `Location` |
-| `DELETE /v1/instances/{id}` | 携带 16–200 字节的 `Idempotency-Key`，无需请求体。返回 202 和操作查询地址 `Location`。成功后查询实例返回 404，使用相同键重复删除仍返回原操作 |
-| `GET /v1/operations/{id}` | 查询 `QUEUED`、`RUNNING`、`SUCCEEDED`、`FAILED` 或 `UNKNOWN_EFFECT` |
-| `POST /v1/instances/{id}/previews` | 提交 `{}`，返回 201、`preview_id`、`session_generation` 和 `expires_at` |
-| `GET /v1/instances/{id}/previews/{preview_id}/frame` | 返回不可缓存的 PNG，识别到登录码时附带 `X-WeBridge-Login-QR: visible` |
-| `GET /v1/instances/{id}/previews/{preview_id}/control` | 同源 WebSocket。首条文本消息发送该页面的预览令牌，随后以二进制转发 RFB |
-| `DELETE /v1/instances/{id}/previews/{preview_id}` | 释放接管并关闭该预览，返回 204 |
+| `GET /v1/instances` | 列出实例和当前容器运行时 |
+| `POST /v1/instances` | 创建实例，例如 `{"name":"测试实例","wmpf_debug_main":false}`；名称最长 64 个字符 |
+| `GET /v1/instances/{id}` | 查询实例和实时微信状态；查询 Worker 失败时附带 `worker_error` |
+| `POST /v1/instances/{id}/start`、`POST /v1/instances/{id}/stop` | 提交 `{}`，返回操作记录及其 `Location` |
+| `DELETE /v1/instances/{id}` | 提交容器和实例删除操作 |
+| `GET /v1/operations/{id}` | 查询操作进度和结果 |
+| `GET`、`POST /v1/worker-image/build` | 查询构建状态和日志，或提交 `{}` 发起构建 |
+| `POST /v1/instances/{id}/previews` | 创建预览会话 |
+| `GET /v1/instances/{id}/previews/{preview}/frame` | 获取 PNG 画面 |
+| `GET /v1/instances/{id}/previews/{preview}/control` | 升级为 WebSocket，接管虚拟桌面 |
+| `DELETE /v1/instances/{id}/previews/{preview}` | 关闭预览并释放接管 |
 
-创建、取帧和关闭预览必须带同一页面随机生成的 UUID 请求头 `X-Preview-Token`，只接受本机访问。该令牌仅隔离预览会话，能访问控制中心的程序仍可以自行创建预览并接管微信。请勿转发控制中心端口。
-
-POST 需要 `Content-Type: application/json` 和 16–200 字节的 `Idempotency-Key`。同一实例同一动作使用同一个键可查询原操作。创建时重复使用同一键但更改名称或调试日志选项，或在已有操作执行时提交新操作，返回 409。结果不确定时先查看实例状态。
+POST 请求使用 JSON，并携带 16–200 字节的 `Idempotency-Key`；删除实例也需要该键。创建、取帧和关闭预览使用同一个页面随机 UUID 作为 `X-Preview-Token`；接管 WebSocket 通过首条文本消息发送该令牌。详见[预览与接管协议](docs/wechat-launch.zh-CN.md#人工接管)。
 
 ## 开发
 
-根目录的 [Go 工作区](go.work) 包含 [Server](apps/server/go.mod) 和 [Worker](apps/worker/go.mod) 两个独立模块。可在仓库根目录运行下方命令，也可进入任一模块运行 `go test ./...`。修改 Worker 后，重新构建镜像，再启动新实例。运行中的容器继续使用原镜像。
-
-[路由](apps/server/api/router/) → [HTTP 处理](apps/server/api/handler/) → [业务组件](apps/server/component/) → [数据库](apps/server/builder/store/database/) 和 [容器接口](apps/server/builder/container/)。[Web](apps/server/web/) 和 noVNC 资源编译进 Go 程序。升级 noVNC 后，在仓库根目录运行 `npm ci` 和 `npm run build:novnc` 重新生成 `apps/server/web/vendor/` 中的脚本和许可文件。新增后端需实现 `container.Runtime` 的 `Inspect`、`Start`、`Stop` 和 `Remove`。
+[Go 工作区](go.work) 包含 Server 和 Worker 两个模块，网页和 noVNC 资源嵌入 Server。开发工具需要 Node.js 22.13+：
 
 ```sh
-go test ./apps/server/... ./apps/worker/...
-go vet ./apps/server/... ./apps/worker/...
-# 修改 .mockery.yaml 中列出的接口后，在仓库根目录重新生成测试替身
-go run github.com/vektra/mockery/v2@v2.53.8
+npm ci
+npm run check
+npm test
+npm run test:web
+npm run validate
 ```
 
-测试替身生成在 [apps/server/_mocks](apps/server/_mocks/)。Handler 单测使用 Component 替身，Component 单测只使用 Builder 层的容器、Store 和 Worker Client 替身。涉及真实 SQLite 和 WSLC 的跨层验证放在 [apps/server/tests/integration](apps/server/tests/integration/)，WSLC 需要[显式开启](docs/wechat-launch.zh-CN.md#从控制中心查询)。
+`test:web` 使用 Edge，或通过 `CHROME_PATH` 指定浏览器。升级 noVNC 后运行 `npm run build:novnc`。修改 `.mockery.yaml` 中列出的接口后，使用 `go run github.com/vektra/mockery/v2@v2.53.8` 重新生成测试替身。
 
-Node.js 22.13+ 仅用于开发工具。运行 `npm ci` 后，`npm run check` 检查类型和 Go 代码，`npm test` 运行 Go 测试和历史会话回归，`npm run test:web` 使用 Edge 或 `CHROME_PATH` 指定的浏览器验证控制台，`npm run validate` 校验[早期会话契约](packages/contracts/openapi.yaml)。这些会话路由只存在于测试中。后续计划见[架构设计](docs/architecture.md)。
+[架构文档](docs/architecture.md)中包含后续规划；[早期会话契约](packages/contracts/openapi.yaml)与上方的实例 API 是两套接口。
+
+## 许可证
+
+WeBridge 自有代码采用 [MIT 许可证](LICENSE)。第三方代码和随附资源继续遵循各自的许可证，包括 [third_party/](third_party/README.md) 中的项目、bridge 内附的 [GPL-2.0-only 规则](third_party/wmpf-mcp-bridge/third_party/WMPFDebugger-MCP/NOTICE.md)及 [noVNC](apps/server/web/vendor/novnc-LICENSE.txt)。MIT 许可证不授予对 Worker 镜像构建时安装的微信客户端的任何权利。
