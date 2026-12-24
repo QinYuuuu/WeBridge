@@ -36,7 +36,7 @@ func (w *wslc) Inspect(ctx context.Context, spec Spec) (State, error) {
 	return w.parseInspect(data, id, spec)
 }
 
-type containerInfo struct {
+type wslcInfo struct {
 	ID, Name string
 	Config   struct {
 		Labels          map[string]string
@@ -54,7 +54,7 @@ type containerInfo struct {
 	}
 }
 
-func (ctr containerInfo) imagePort() string {
+func (ctr wslcInfo) imagePort() string {
 	port := ctr.Config.Labels["webridge.worker.port"]
 	n, err := strconv.ParseUint(port, 10, 16)
 	if err != nil || n == 0 {
@@ -63,7 +63,7 @@ func (ctr containerInfo) imagePort() string {
 	return strconv.FormatUint(n, 10)
 }
 
-func (ctr containerInfo) imageWMPFPort() string {
+func (ctr wslcInfo) imageWMPFPort() string {
 	port := ctr.Config.Labels["webridge.wmpf.port"]
 	n, err := strconv.ParseUint(port, 10, 16)
 	if err != nil || n == 0 {
@@ -75,7 +75,7 @@ func (ctr containerInfo) imageWMPFPort() string {
 // publishedLoopbackPort returns the unique IPv4 loopback binding for an
 // internal port. Invalid bindings disable access without preventing lifecycle
 // operations such as Stop.
-func (ctr containerInfo) publishedLoopbackPort(internal string) uint16 {
+func (ctr wslcInfo) publishedLoopbackPort(internal string) uint16 {
 	if internal == "" || !ctr.State.Running {
 		return 0
 	}
@@ -90,16 +90,16 @@ func (ctr containerInfo) publishedLoopbackPort(internal string) uint16 {
 	return uint16(port)
 }
 
-func (ctr containerInfo) workerPort() uint16 {
+func (ctr wslcInfo) workerPort() uint16 {
 	return ctr.publishedLoopbackPort(ctr.imagePort())
 }
 
-func (ctr containerInfo) wmpfPort() uint16 {
+func (ctr wslcInfo) wmpfPort() uint16 {
 	return ctr.publishedLoopbackPort(ctr.imageWMPFPort())
 }
 
 func (w *wslc) parseInspect(data, id string, spec Spec) (State, error) {
-	var entries []containerInfo
+	var entries []wslcInfo
 	if err := json.Unmarshal([]byte(data), &entries); err != nil {
 		return State{}, err
 	}
@@ -132,7 +132,7 @@ func (w *wslc) Start(ctx context.Context, spec Spec) error {
 		return err
 	}
 	data, err := runWSLC(ctx, "image", "inspect", workerImage)
-	var images []containerInfo
+	var images []wslcInfo
 	if err != nil || json.Unmarshal([]byte(data), &images) != nil || len(images) != 1 {
 		return ErrImageUnavailable
 	}
@@ -143,7 +143,7 @@ func (w *wslc) Start(ctx context.Context, spec Spec) error {
 	return exec.CommandContext(ctx, "wslc.exe", args...).Run()
 }
 
-func (w *wslc) runArgs(spec Spec, image containerInfo) ([]string, error) {
+func (w *wslc) runArgs(spec Spec, image wslcInfo) ([]string, error) {
 	port := image.imagePort()
 	if image.ID == "" || port == "" || len(image.Config.Entrypoint)+len(image.Config.Cmd) == 0 {
 		return nil, ErrImageUnavailable

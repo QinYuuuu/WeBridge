@@ -9,7 +9,7 @@ import (
 )
 
 func TestWSLCAppExSandbox(t *testing.T) {
-	image := containerInfo{ID: "test"}
+	image := wslcInfo{ID: "test"}
 	image.Config.Labels = map[string]string{"webridge.worker.port": "23100", "webridge.worker.environment": "1"}
 	w := wslc{}
 	image.Config.Labels["webridge.worker.environment"] = "1"
@@ -94,14 +94,14 @@ func TestWorkerPort(t *testing.T) {
 
 func TestInvalidImagePort(t *testing.T) {
 	for _, port := range []string{"", "0", "-1", "65536", "8080/tcp"} {
-		var info containerInfo
+		var info wslcInfo
 		info.Config.Labels = map[string]string{"webridge.worker.port": port}
 		require.Empty(t, info.imagePort())
 	}
 }
 
 func TestWSLCWMPF(t *testing.T) {
-	image := containerInfo{ID: "test"}
+	image := wslcInfo{ID: "test"}
 	image.Config.Labels = map[string]string{
 		"webridge.worker.port":        "23100",
 		"webridge.wmpf.port":          "43827",
@@ -134,7 +134,7 @@ func TestWSLCWMPF(t *testing.T) {
 }
 
 func TestWSLCWMPFImageRequired(t *testing.T) {
-	image := containerInfo{ID: "test"}
+	image := wslcInfo{ID: "test"}
 	image.Config.Labels = map[string]string{"webridge.worker.port": "23100", "webridge.worker.environment": "1"}
 	image.Config.Cmd = []string{"tini", "-g", "--", "worker"}
 	w := wslc{}
