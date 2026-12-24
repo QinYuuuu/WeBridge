@@ -4,8 +4,6 @@ package e2e
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -23,9 +21,7 @@ import (
 func TestWSLCPreview(t *testing.T) {
 	t.Setenv("SHOT_DIR", "")
 	path := t.TempDir() + "/browser.db"
-	cfg := &config.Config{Runtime: "wslc", DBPath: path, WorkerAPIKey: uuid.NewString()}
-	cfg.WorkerConfig.Path = filepath.Join(filepath.Dir(path), "worker-config.toml")
-	require.NoError(t, os.WriteFile(cfg.WorkerConfig.Path, []byte("WEBRIDGE_API_KEY = '"+cfg.WorkerAPIKey+"'\n"), 0600))
+	cfg := &config.Config{Runtime: "wslc", DBPath: path, WorkerAPIKey: uuid.NewString(), MCPToken: uuid.NewString()}
 	closeDB := testutil.InitDB(t, path)
 	c, err := component.NewInstanceComponent(cfg)
 	require.NoError(t, err)
@@ -37,7 +33,7 @@ func TestWSLCPreview(t *testing.T) {
 		defer cancel()
 		items, err := database.NewInstanceStore().List(ctx)
 		require.NoError(t, err)
-		rt := container.NewWSLC(cfg.WorkerAPIKey, cfg.WMPFEnabled, cfg.WorkerConfig.Path)
+		rt := container.NewWSLC()
 		for _, item := range items {
 			require.NoError(t, rt.Remove(ctx, container.Spec{InstanceID: item.PublicID}))
 		}

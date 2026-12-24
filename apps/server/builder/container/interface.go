@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"webridge/apps/server/common/config"
 )
@@ -24,7 +23,7 @@ type State struct {
 	BootID   string
 	// WorkerPort is zero when there is no unique IPv4 loopback binding.
 	WorkerPort uint16
-	// WMPFPort is the loopback MCP binding for debug-enabled containers.
+	// WMPFPort is the loopback MCP binding.
 	WMPFPort uint16
 }
 
@@ -48,7 +47,7 @@ type Runtime interface {
 func NewRuntime(cfg *config.Config) (Runtime, error) {
 	switch cfg.Runtime {
 	case "wslc":
-		return NewWSLC(strings.TrimSpace(cfg.WorkerAPIKey), cfg.WMPFEnabled, cfg.WorkerConfig.Path), nil
+		return NewWSLC(), nil
 	case "docker":
 		return NewDocker(), nil
 	default:
