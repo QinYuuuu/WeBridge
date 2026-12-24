@@ -63,7 +63,10 @@ COPY --from=wmpf-mcp /src/third_party /opt/wmpf-mcp/third_party
 COPY --from=wmpf-mcp /src/LICENSE /usr/share/doc/wmpf-mcp/LICENSE
 
 COPY wmpf-boot.sh /usr/local/bin/webridge-wmpf-boot
-RUN chmod 0755 /usr/local/bin/webridge-wmpf-boot /usr/local/bin/wmpfdebugger /usr/local/bin/node \
+# Windows build contexts can contain CRLF, which breaks the Linux shebang.
+RUN sed -i 's/\r$//' /usr/local/bin/webridge-wmpf-boot \
+    && sh -n /usr/local/bin/webridge-wmpf-boot \
+    && chmod 0755 /usr/local/bin/webridge-wmpf-boot /usr/local/bin/wmpfdebugger /usr/local/bin/node \
     && node --version && /usr/local/bin/wmpfdebugger --help >/dev/null
 
 LABEL webridge.wmpf.port=43827
