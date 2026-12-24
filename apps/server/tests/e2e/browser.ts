@@ -9,7 +9,7 @@ const browser = await chromium.launch(
   process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'msedge' },
 )
 try {
-  const page = await browser.newPage()
+  const page = await browser.newPage({ locale: 'zh-CN' })
   page.setDefaultTimeout(real ? 40000 : 8000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -42,7 +42,10 @@ try {
         starts++
         state = 'RUNNING'
       }
-      return route.fulfill({ status: post ? 202 : 200, json: { state, log: 'WSLC <step> ' + state } })
+      return route.fulfill({
+        status: post ? 202 : 200,
+        json: { state, log: 'WSLC <step> ' + state },
+      })
     })
     await page.reload()
     await click('构建 Worker 镜像')
@@ -99,7 +102,11 @@ try {
       await page.getByText('可见登录二维码').waitFor()
       assert.notEqual(await page.locator('#uptime').textContent(), '—')
       const image = page.locator('#image img')
-      assert(await image.evaluate((img: HTMLImageElement) => img.naturalWidth > 0 && img.naturalHeight > 0))
+      assert(
+        await image.evaluate(
+          (img: HTMLImageElement) => img.naturalWidth > 0 && img.naturalHeight > 0,
+        ),
+      )
       assert(await page.locator('#details').evaluate((el) => el.scrollWidth <= el.clientWidth))
       // Simulate one unavailable window between two real frames. Never read the QR content.
       await page.route(
@@ -131,7 +138,9 @@ try {
         const ctx = document.querySelector<HTMLCanvasElement>('#desktop canvas')?.getContext('2d')
         if (!ctx) return false
         const row = ctx.getImageData(540, 360, 200, 1).data
-        return row.some((v, i) => i % 4 === 0 && v > 180) && row.some((v, i) => i % 4 === 0 && v < 70)
+        return (
+          row.some((v, i) => i % 4 === 0 && v > 180) && row.some((v, i) => i % 4 === 0 && v < 70)
+        )
       })
       await check('control-' + width)
       await canvas.hover()
@@ -139,7 +148,7 @@ try {
       if (width === 1280) {
         await click('全屏')
         await click('退出全屏')
-        const second = await browser.newPage()
+        const second = await browser.newPage({ locale: 'zh-CN' })
         try {
           await second.goto(url)
           const other = second.locator('article').filter({ hasText: name })
