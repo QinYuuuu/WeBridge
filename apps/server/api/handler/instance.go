@@ -17,6 +17,7 @@ type InstanceHandler struct {
 	instances component.Instance
 	build     component.ImageBuild
 	mode      string
+	platform  *PlatformMCP
 }
 
 func NewInstanceHandler(cfg *config.Config) (*InstanceHandler, error) {
@@ -32,7 +33,7 @@ func NewInstanceHandlerWithComponent(instances component.Instance, mode string) 
 }
 
 func NewInstanceHandlerWithComponents(instances component.Instance, build component.ImageBuild, mode string) *InstanceHandler {
-	return &InstanceHandler{instances: instances, build: build, mode: mode}
+	return &InstanceHandler{instances: instances, build: build, mode: mode, platform: NewPlatformMCP(instances)}
 }
 
 func (h *InstanceHandler) Run(ctx context.Context) {
@@ -42,6 +43,10 @@ func (h *InstanceHandler) Run(ctx context.Context) {
 func (h *InstanceHandler) Close() error {
 	h.build.Close()
 	return h.instances.Close()
+}
+
+func (h *InstanceHandler) MCP(w http.ResponseWriter, r *http.Request) {
+	h.platform.ServeHTTP(w, r)
 }
 
 func (h *InstanceHandler) WorkerImageBuild(w http.ResponseWriter, r *http.Request) {

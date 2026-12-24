@@ -18,7 +18,9 @@ go run ./apps/server
 
 每次构建都需要联网，无需预先制作微信镜像。Server 用本机 Go 工具链交叉编译 Linux amd64 Worker，按需下载 Go 模块。WSLC 从 Debian Bookworm slim 开始，禁用构建缓存，安装系统依赖和微信，再加入 Worker，生成一个 `webridge/wechat:local` 镜像。详见[构建环境要求](docs/wechat-launch.zh-CN.md#准备本地运行环境)。
 
-控制中心仅监听本机回环地址，**没有登录、权限控制或用户隔离**。Worker 的 API Key 只保护容器内接口。能访问控制中心端口的程序都可以管理全部实例和重新构建本地镜像，请勿对外转发。
+**一个 Agent 操作多个实例**。本机客户端直接连接 `http://127.0.0.1:3780/mcp`，无需配置平台密钥。用 `list_instances` 获取实例 ID，在 bridge 工具的原参数中增加 `instance_id` 即可调用。平台动态发现全部 Worker 工具，保留原名、参数定义和返回内容，并自动建立和释放 MCP 会话。详见[平台 MCP](docs/wmpf-debugger.zh-CN.md#平台-mcp)。
+
+控制中心仅监听本机回环地址，**管理页面、REST 接口和平台 MCP 均无用户鉴权**。能访问控制中心端口的程序都可以管理全部实例和重新构建本地镜像，请勿对外转发。
 
 服务启动时读取当前工作目录的 `config.toml`，文件不存在时，凭据须通过环境变量提供，其他设置使用默认值。可参考 [config.example.toml](config.example.toml) 在文件开头设置 `port`（默认 `3780`）、`runtime` 和 `db_path`。修改后重启服务。原有的 `PORT` 环境变量及 `-runtime`、`-db` 参数已停用。
 

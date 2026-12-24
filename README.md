@@ -18,7 +18,9 @@ Open the [console](http://127.0.0.1:3780), choose **构建 Worker 镜像**, then
 
 Each build needs network access. The host Go toolchain cross-compiles the Worker for Linux amd64 and downloads missing modules as needed. WSLC builds a single `webridge/wechat:local` image from Debian Bookworm slim with the build cache disabled. It installs system dependencies and WeChat, then adds the Worker binary. No prebuilt WeChat image is required. See the [build requirements](docs/wechat-launch.zh-CN.md#准备本地运行环境).
 
-The service listens on loopback and has **no authentication or access control**. Anyone with access to the port can manage every instance and rebuild the local image. Keep it local.
+To use multiple instances from one Agent, configure `http://127.0.0.1:3780/mcp`. No platform token is required. Use `list_instances`, then add `instance_id` to any bridge tool's original arguments. The platform discovers all tools from running Workers, preserves their names, parameter schemas and results, and opens and closes the selected Worker's MCP session for each call. See [Platform MCP](docs/wmpf-debugger.zh-CN.md#平台-mcp).
+
+The service listens on loopback. The management UI, REST API and platform MCP endpoint have **no user authentication**. Anyone with access to the port can manage every instance and rebuild the local image. Keep it local.
 
 At startup the server reads `config.toml` from the working directory and uses defaults for non-credential settings if the file is missing. Set `port` (default `3780`), `runtime` and `db_path` at the top of the file as shown in [config.example.toml](config.example.toml). Restart the server after editing. The `PORT` environment variable and the `-runtime` and `-db` flags are no longer used.
 
@@ -34,7 +36,7 @@ Use a single server process per SQLite file. When `db_path` is empty, WSLC uses 
 
 The control center reads `WEBRIDGE_API_KEY` and `MCP_TOKEN` from `config.toml` or the environment and saves them with each new instance. WSLC passes the saved variables into the container; no Worker configuration file is mounted. Worker port `23100` is mapped to a random port on `127.0.0.1`. Find it with `wslc container ls`. Changing the server credentials affects newly created instances after a server restart. Existing instances keep their saved credentials, which the server also uses for status, preview and control requests.
 
-`GET /health` checks X11 and the WeChat process. Send `Authorization: Bearer <API_KEY>` for `GET /v1/wechat/status` (JSON) and `GET /v1/wechat/frame` (PNG). The worker composites verified WeChat windows, including pop-ups and supported WeChatAppEx windows, in stacking order. PNG previews are read-only by default. A frame may contain a sign-in code or private conversations. Keep it in memory. This key protects only the worker endpoints. The control center still has no authentication.
+`GET /health` checks X11 and the WeChat process. Send `Authorization: Bearer <API_KEY>` for `GET /v1/wechat/status` (JSON) and `GET /v1/wechat/frame` (PNG). The worker composites verified WeChat windows, including pop-ups and supported WeChatAppEx windows, in stacking order. PNG previews are read-only by default. A frame may contain a sign-in code or private conversations. Keep it in memory. This key protects only the worker endpoints. The management REST API has no authentication.
 
 The [server client](apps/server/builder/worker/client.go) discovers the current WSLC loopback port when reading a running instance with a configured key. `GET /v1/instances/{id}` includes a live `wechat` object or a separate `worker_error`. List requests skip Worker calls. The server uses each instance’s saved key even after its own environment changes.
 
