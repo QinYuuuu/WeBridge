@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -48,6 +49,10 @@ func TestWorkerHTTP(t *testing.T) {
 	}
 	get("/health", "", 503)
 	get("/v1/wechat/status", "", 401)
+	get("/v1/wmpf/status", "", 401)
+	var debug wmpfStatus
+	require.NoError(t, json.Unmarshal(get("/v1/wmpf/status", "Bearer token", 200).Body.Bytes(), &debug))
+	require.True(t, debug.Enabled)
 	get("/v1/wechat/frame?token=token", "Bearer wrong", 401)
 	get("/v1/wechat/control", "Bearer wrong", 401)
 	get("/v1/wechat/control", "Bearer token", 400)

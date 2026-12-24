@@ -45,7 +45,6 @@ type instanceComponentImpl struct {
 	workerClients worker.ClientFactory
 	wake          chan struct{}
 	previews      preview.Store
-	wmpf          bool
 	environment   map[string]string
 }
 
@@ -55,22 +54,23 @@ func NewInstanceComponent(cfg *config.Config) (Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := newInstanceComponent(rt, cfg.WorkerAPIKey, cfg.WMPFEnabled)
-	if cfg.WMPFEnabled {
-		c.environment["MCP_TOKEN"] = cfg.MCPToken
-		c.environment["MCP_HOST"] = "0.0.0.0"
-		c.environment["MCP_PORT"] = "43827"
-		c.environment["NODE_ENV"] = "production"
+	c := newInstanceComponent(rt, cfg.WorkerAPIKey)
+	c.environment = map[string]string{
+		"WEBRIDGE_API_KEY": cfg.WorkerAPIKey,
+		"MCP_TOKEN":        cfg.MCPToken,
+		"MCP_HOST":         "0.0.0.0",
+		"MCP_PORT":         "43827",
+		"NODE_ENV":         "production",
 	}
 	return c, nil
 }
 
 // NewInstanceComponentWithRuntime uses the caller's runtime and the shared database.
 func NewInstanceComponentWithRuntime(rt container.Runtime, key string) Instance {
-	return newInstanceComponent(rt, key, false)
+	return newInstanceComponent(rt, key)
 }
 
-func newInstanceComponent(rt container.Runtime, key string, wmpf bool) *instanceComponentImpl {
+func newInstanceComponent(rt container.Runtime, key string) *instanceComponentImpl {
 	return &instanceComponentImpl{
 		instances:     database.NewInstanceStore(),
 		operations:    database.NewOperationStore(),
@@ -79,7 +79,6 @@ func newInstanceComponent(rt container.Runtime, key string, wmpf bool) *instance
 		previews:      preview.GetStore(),
 		wake:          make(chan struct{}, 1),
 		environment:   map[string]string{"WEBRIDGE_API_KEY": strings.TrimSpace(key)},
-		wmpf:          wmpf,
 	}
 }
 
@@ -138,17 +137,14 @@ func (c *instanceComponentImpl) Get(ctx context.Context, id string) (types.Insta
 // withWMPF exposes the MCP endpoint only while the current container boot is
 // running with a published loopback port, using its saved authentication token.
 func (c *instanceComponentImpl) withWMPF(ctx context.Context, item types.Instance) types.Instance {
-	if !c.wmpf || !workerReady(item) {
+	token := item.Environment["MCP_TOKEN"]
+	if token == "" || !workerReady(item) {
 		return item
 	}
 	bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	state, err := c.runtime.Inspect(bounded, container.Spec{InstanceID: item.ID})
 	if err != nil || !state.Exists || !state.Running || state.WMPFPort == 0 || state.BootID != item.Boot {
-		return item
-	}
-	token := item.Environment["MCP_TOKEN"]
-	if token == "" {
 		return item
 	}
 	item.WMPF = &types.WMPFInfo{

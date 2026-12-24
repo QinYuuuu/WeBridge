@@ -2,7 +2,3 @@ port = 3780
 runtime = "wslc"
 # Leave empty to use .webridge/instances-<runtime>.db.
 db_path = ""
-
-# Relative to this file. Mounted read-only into each new Worker container.
-[worker_config]
-path = "./worker-config.toml"

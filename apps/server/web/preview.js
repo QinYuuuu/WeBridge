@@ -6,10 +6,10 @@ const desktop = el('desktop')
 const fullscreen = el('fullscreen')
 const viewer = desktop.closest('.viewer')
 const messages = {
-  PREVIEW_DISABLED: '请在 config.toml 的 [worker_config] 中设置 path，并在对应文件里设置 WEBRIDGE_API_KEY，重启控制中心后再启动新实例。',
+  PREVIEW_DISABLED: '请在启动控制中心前设置 WEBRIDGE_API_KEY 和 MCP_TOKEN 环境变量，然后创建新实例。',
   INSTANCE_NOT_RUNNING: '实例尚未就绪，请等待启动完成。',
   WORKER_UNAVAILABLE: '无法连接 Worker，请检查容器和端口。旧容器可能需要重新启动。',
-  WORKER_UNAUTHORIZED: 'Worker 密钥不匹配。请使用启动该容器时的密钥重启控制中心。',
+  WORKER_UNAUTHORIZED: 'Worker 密钥与实例保存的启动配置不匹配，请检查容器是否使用了该实例的环境变量。',
   WORKER_INVALID_RESPONSE: 'Worker 返回了无效数据，请检查镜像版本。',
   WORKER_TIMEOUT: 'Worker 响应超时。',
   FRAME_UNAVAILABLE: '等待微信窗口就绪或切换完成。',

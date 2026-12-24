@@ -47,7 +47,7 @@ type Instance struct {
 	WMPF         *WMPFInfo         `json:"wmpf,omitempty"`
 }
 
-// WMPFInfo is only populated for a running debug-enabled container in the
+// WMPFInfo is only populated for a running container with a published MCP port in the
 // single-instance response. MCPURL includes the instance's authentication token.
 type WMPFInfo struct {
 	Available bool   `json:"available"`

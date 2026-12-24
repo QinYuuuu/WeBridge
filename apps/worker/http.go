@@ -43,7 +43,7 @@ func routes(cfg workerConfig, client source) http.Handler {
 	})
 	mux.HandleFunc("GET /v1/wmpf/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(currentWMPFStatus(cfg.WMPFEnabled))
+		json.NewEncoder(w).Encode(currentWMPFStatus())
 	})
 	mux.HandleFunc("GET /v1/wechat/frame", func(w http.ResponseWriter, r *http.Request) {
 		if !capturing.CompareAndSwap(false, true) {
