@@ -73,7 +73,7 @@
     </dialog>
     <dialog id="build-dialog" aria-labelledby="build-title">
       <h2 id="build-title">构建 Worker 镜像</h2>
-      <p>使用本机 Go 工具链编译 Worker，复用 WSLC 中的微信环境，更新 <code>webridge/wechat:local</code>。运行中的实例不受影响。</p>
+      <p>每次构建都会联网下载微信和系统依赖，重新生成 <code>webridge/wechat:local</code>。已有容器继续使用原镜像。</p>
       <p id="build-status" role="status"></p>
       <pre id="build-log" aria-label="构建日志" tabindex="0" hidden></pre>
       <p id="build-error" role="alert" hidden></p>

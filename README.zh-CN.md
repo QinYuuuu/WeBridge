@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-用浏览器管理实例，用手机微信扫码登录，按需接管实例的虚拟桌面。[Worker 镜像](apps/worker/Dockerfile)复用本机的 Linux 微信运行环境。每个容器以普通用户在私有 Xvfb 显示中运行微信。
+用浏览器管理实例，用手机微信扫码登录，按需接管实例的虚拟桌面。[Worker 镜像](apps/worker/Dockerfile)包含 Linux 微信和运行依赖。每个容器以普通用户在私有 Xvfb 显示中运行微信。
 
 ## 启动
 
@@ -14,9 +14,7 @@ go run ./apps/server
 
 打开[实例管理页](http://127.0.0.1:3780)，点击 **构建 Worker 镜像**，再点击 **开始构建**。可以关闭弹窗，稍后点击 **查看构建进度** 查看日志。已有带端口标签的 `webridge/wechat:local` 镜像时可直接启动实例。
 
-网页构建全程使用本地资源。Server 用 Go 交叉编译 Linux amd64 Worker，再由 WSLC 将二进制文件加入 `localhost/webridge/wechat:runtime`，生成 `webridge/wechat:local`。缺少基础镜像或 Go 模块缓存时会报错，不会从 Docker Hub 拉取镜像。
-
-首次准备环境时，可从已有机器运行 `wslc save -o runtime.tar localhost/webridge/wechat:runtime`，将文件复制到本机后运行 `wslc load -i runtime.tar`。也可以[单独制作基础镜像](docs/wechat-launch.zh-CN.md#准备本地运行环境)。如需预先缓存 Go 依赖，运行 `go -C apps/worker mod download`。
+每次构建都需要联网，无需预先制作微信镜像。Server 用本机 Go 工具链交叉编译 Linux amd64 Worker，按需下载 Go 模块。WSLC 从 Debian Bookworm slim 开始，禁用构建缓存，安装系统依赖和微信，再加入 Worker，生成一个 `webridge/wechat:local` 镜像。详见[构建环境要求](docs/wechat-launch.zh-CN.md#准备本地运行环境)。
 
 控制中心仅监听本机回环地址，**没有登录、权限控制或用户隔离**。Worker 的 API Key 只保护容器内接口。能访问控制中心端口的程序都可以管理全部实例和重新构建本地镜像，请勿对外转发。
 

@@ -16,7 +16,7 @@ const faults = {
   INSTANCE_BUSY: '实例正在执行其他操作，请稍后再试。',
   RESOURCE_NOT_FOUND: '实例不存在或已被删除，请刷新列表。',
   RUNTIME_UNAVAILABLE: '请检查容器运行环境。',
-  IMAGE_UNAVAILABLE: '请先导入本地微信基础镜像，再点击「构建 Worker 镜像」。',
+  IMAGE_UNAVAILABLE: 'Worker 镜像不可用，请点击「构建 Worker 镜像」后重试。',
   DISPLAY_UNAVAILABLE: '无法连接虚拟显示。',
   CONTAINER_MISMATCH: '容器标识或挂载配置与记录不符。',
   WORKER_MISSING: '没有找到运行中的容器。',
@@ -94,7 +94,7 @@ function row(item) {
 const buildDialog = byId('build-dialog')
 const buildStart = byId('build-start')
 const buildLabels = {
-  IDLE: '离线构建需要本地微信镜像和已缓存的 Go 依赖。',
+  IDLE: '请确认本机已安装 Go 和 WSLC。',
   RUNNING: '正在构建，关闭窗口后会继续运行。',
   SUCCEEDED: '构建成功，可以启动实例了。',
   FAILED: '构建失败，请检查下方日志后重试。',
