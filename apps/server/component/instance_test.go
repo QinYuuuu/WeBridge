@@ -37,7 +37,7 @@ func newFixture(t *testing.T) *componentFixture {
 		client:       mockworker.NewMockClient(t),
 	}
 	clients := mockworker.NewMockClientFactory(t)
-	clients.EXPECT().ForPort(uint16(62151)).Return(f.client).Maybe()
+	clients.EXPECT().ForPort(uint16(62151), "saved-key").Return(f.client).Maybe()
 	f.instanceComponentImpl = &instanceComponentImpl{
 		instances: f.instances, operations: f.operations, runtime: f.runtime,
 		wake:          make(chan struct{}, 1),
@@ -49,10 +49,10 @@ func newFixture(t *testing.T) *componentFixture {
 
 func TestCreate(t *testing.T) {
 	f := newFixture(t)
-	f.environment = map[string]string{"MCP_TOKEN": "saved-token"}
+	f.environment = map[string]string{"MCP_TOKEN": "saved-token", "WEBRIDGE_API_KEY": "saved-key"}
 	ctx := t.Context()
 	f.instances.EXPECT().Create(ctx, mock.MatchedBy(func(i *database.Instance) bool {
-		return i.CreateKey == "key" && i.Name == "alpha" && strings.HasPrefix(i.PublicID, "inst_") && i.Environment["MCP_TOKEN"] == "saved-token"
+		return i.CreateKey == "key" && i.Name == "alpha" && strings.HasPrefix(i.PublicID, "inst_") && i.Environment["MCP_TOKEN"] == "saved-token" && i.Environment["WEBRIDGE_API_KEY"] == "saved-key"
 	})).Return(&database.Instance{PublicID: "a", Name: "alpha", State: "STOPPED"}, nil).Once()
 	item, err := f.Create(ctx, "key", "  alpha  ")
 	require.NoError(t, err)
@@ -115,8 +115,8 @@ func TestStopAndResumeContainer(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	spec := container.Spec{InstanceID: "a"}
-	item := types.Instance{ID: "a", Desired: "STOPPED", Environment: map[string]string{"MCP_TOKEN": "saved-token"}}
-	f.environment = map[string]string{"MCP_TOKEN": "changed-token"}
+	item := types.Instance{ID: "a", Desired: "STOPPED", Environment: map[string]string{"MCP_TOKEN": "saved-token", "WEBRIDGE_API_KEY": "saved-key"}}
+	f.environment = map[string]string{"MCP_TOKEN": "changed-token", "WEBRIDGE_API_KEY": "changed-key"}
 	running := container.State{Exists: true, Running: true, Ready: true, BootID: "id@first"}
 	stopped := container.State{Exists: true, BootID: "id@first"}
 	f.runtime.EXPECT().Inspect(ctx, spec).Return(running, nil).Once()

@@ -27,13 +27,11 @@ func serve(t *testing.T, h http.HandlerFunc) uint16 {
 }
 
 func TestClientFactory(t *testing.T) {
-	require.Nil(t, NewClientFactory(""))
-	require.Nil(t, NewClientFactory("  "))
-	factory := NewClientFactory(" test-key ")
-	require.NotNil(t, factory)
-	for _, port := range []uint16{62151, 62152} {
-		require.Equal(t, NewClient(port, "test-key"), factory.ForPort(port))
-	}
+	factory := NewClientFactory()
+	first := factory.ForPort(62151, " first-key ")
+	second := factory.ForPort(62152, "second-key")
+	require.Equal(t, NewClient(62151, "first-key"), first)
+	require.Equal(t, NewClient(62152, "second-key"), second)
 }
 
 func TestClient(t *testing.T) {
