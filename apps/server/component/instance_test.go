@@ -52,13 +52,14 @@ func TestCreate(t *testing.T) {
 	f.environment = map[string]string{"MCP_TOKEN": "saved-token", "WEBRIDGE_API_KEY": "saved-key"}
 	ctx := t.Context()
 	f.instances.EXPECT().Create(ctx, mock.MatchedBy(func(i *database.Instance) bool {
-		return i.CreateKey == "key" && i.Name == "alpha" && strings.HasPrefix(i.PublicID, "inst_") && i.Environment["MCP_TOKEN"] == "saved-token" && i.Environment["WEBRIDGE_API_KEY"] == "saved-key"
+		return i.CreateKey == "key" && i.Name == "alpha" && strings.HasPrefix(i.PublicID, "inst_") && i.Environment["MCP_TOKEN"] == "saved-token" && i.Environment["WEBRIDGE_API_KEY"] == "saved-key" && i.Environment["WMPF_DEBUG_MAIN"] == "true"
 	})).Return(&database.Instance{PublicID: "a", Name: "alpha", State: "STOPPED"}, nil).Once()
-	item, err := f.Create(ctx, "key", "  alpha  ")
+	item, err := f.Create(ctx, "key", "  alpha  ", true)
 	require.NoError(t, err)
 	require.Equal(t, "a", item.ID)
 	require.Equal(t, "STOPPED", item.State)
-	_, err = f.Create(ctx, "key", strings.Repeat("名", 65))
+	require.NotContains(t, f.environment, "WMPF_DEBUG_MAIN")
+	_, err = f.Create(ctx, "key", strings.Repeat("名", 65), false)
 	require.ErrorIs(t, err, types.ErrInvalid)
 }
 

@@ -36,7 +36,7 @@ func TestWSLCWorker(t *testing.T) {
 	closeDB := testutil.InitDB(t, cfg.DBPath)
 	initial, err := component.NewInstanceComponent(cfg)
 	require.NoError(t, err)
-	instance, err := initial.Create(ctx, uuid.NewString(), "worker test")
+	instance, err := initial.Create(ctx, uuid.NewString(), "worker test", false)
 	require.NoError(t, err)
 	start, err := initial.Submit(ctx, instance.ID, "start", uuid.NewString())
 	require.NoError(t, err)

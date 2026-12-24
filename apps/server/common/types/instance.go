@@ -29,22 +29,23 @@ type PreviewFrame struct {
 }
 
 type Instance struct {
-	Environment  map[string]string `json:"-"`
-	ID           string            `json:"instance_id"`
-	Name         string            `json:"name"`
-	Desired      string            `json:"desired_state"`
-	State        string            `json:"state"`
-	Boot         string            `json:"worker_boot_id,omitempty"`
-	Generation   int               `json:"session_generation"`
-	LastError    string            `json:"last_error,omitempty"`
-	Pending      string            `json:"pending_operation_id,omitempty"`
-	Created      string            `json:"created_at"`
-	Updated      string            `json:"updated_at"`
-	Login        string            `json:"login_state"`
-	Capabilities []string          `json:"capabilities"`
-	WeChat       *WeChatStatus     `json:"wechat,omitempty"`
-	WorkerError  string            `json:"worker_error,omitempty"`
-	WMPF         *WMPFInfo         `json:"wmpf,omitempty"`
+	Environment   map[string]string `json:"-"`
+	WMPFDebugMain bool              `json:"wmpf_debug_main"`
+	ID            string            `json:"instance_id"`
+	Name          string            `json:"name"`
+	Desired       string            `json:"desired_state"`
+	State         string            `json:"state"`
+	Boot          string            `json:"worker_boot_id,omitempty"`
+	Generation    int               `json:"session_generation"`
+	LastError     string            `json:"last_error,omitempty"`
+	Pending       string            `json:"pending_operation_id,omitempty"`
+	Created       string            `json:"created_at"`
+	Updated       string            `json:"updated_at"`
+	Login         string            `json:"login_state"`
+	Capabilities  []string          `json:"capabilities"`
+	WeChat        *WeChatStatus     `json:"wechat,omitempty"`
+	WorkerError   string            `json:"worker_error,omitempty"`
+	WMPF          *WMPFInfo         `json:"wmpf,omitempty"`
 }
 
 // WMPFInfo is only populated for a running container with a published MCP port in the

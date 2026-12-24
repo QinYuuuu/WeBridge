@@ -57,6 +57,7 @@ function row(item) {
   const article = element('article', '')
   const detail = element('div', '', 'detail')
   detail.append(element('h2', item.name || '未命名实例'), element('code', item.instance_id))
+  if (item.wmpf_debug_main) detail.append(element('p', '调试日志已开启'))
   if (item.last_error) detail.append(element('p', faults[item.last_error] || item.last_error, 'fault'))
   const status = element('span', labels[item.state], 'state ' + item.state)
   const actions = element('div', '', 'actions')
@@ -194,7 +195,7 @@ form.onsubmit = async (event) => {
   const button = form.querySelector('.primary')
   button.disabled = true
   try {
-    await request('instances', { name })
+    await request('instances', { name, wmpf_debug_main: byId('wmpf-debug-main').checked })
     dialog.close()
     await refresh()
   } catch (error) {

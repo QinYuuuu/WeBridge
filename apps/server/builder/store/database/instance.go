@@ -58,7 +58,8 @@ func (s *instanceStoreImpl) Create(ctx context.Context, instance *Instance) (*In
 		if err := s.db.Core.NewSelect().Model(&existing).Where("create_key = ?", instance.CreateKey).Scan(ctx); err != nil {
 			return nil, err
 		}
-		if existing.State == "DELETED" || existing.Name != instance.Name {
+		if existing.State == "DELETED" || existing.Name != instance.Name ||
+			(existing.Environment["WMPF_DEBUG_MAIN"] == "true") != (instance.Environment["WMPF_DEBUG_MAIN"] == "true") {
 			return nil, types.ErrConflict
 		}
 		return &existing, nil

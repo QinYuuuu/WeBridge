@@ -117,9 +117,9 @@ func (_c *MockInstance_ClosePreview_Call) RunAndReturn(run func(string, string, 
 	return _c
 }
 
-// Create provides a mock function with given fields: ctx, key, name
-func (_m *MockInstance) Create(ctx context.Context, key string, name string) (types.Instance, error) {
-	ret := _m.Called(ctx, key, name)
+// Create provides a mock function with given fields: ctx, key, name, debugMain
+func (_m *MockInstance) Create(ctx context.Context, key string, name string, debugMain bool) (types.Instance, error) {
+	ret := _m.Called(ctx, key, name, debugMain)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Create")
@@ -127,17 +127,17 @@ func (_m *MockInstance) Create(ctx context.Context, key string, name string) (ty
 
 	var r0 types.Instance
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) (types.Instance, error)); ok {
-		return rf(ctx, key, name)
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, bool) (types.Instance, error)); ok {
+		return rf(ctx, key, name, debugMain)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) types.Instance); ok {
-		r0 = rf(ctx, key, name)
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, bool) types.Instance); ok {
+		r0 = rf(ctx, key, name, debugMain)
 	} else {
 		r0 = ret.Get(0).(types.Instance)
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
-		r1 = rf(ctx, key, name)
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, bool) error); ok {
+		r1 = rf(ctx, key, name, debugMain)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -154,13 +154,14 @@ type MockInstance_Create_Call struct {
 //   - ctx context.Context
 //   - key string
 //   - name string
-func (_e *MockInstance_Expecter) Create(ctx interface{}, key interface{}, name interface{}) *MockInstance_Create_Call {
-	return &MockInstance_Create_Call{Call: _e.mock.On("Create", ctx, key, name)}
+//   - debugMain bool
+func (_e *MockInstance_Expecter) Create(ctx interface{}, key interface{}, name interface{}, debugMain interface{}) *MockInstance_Create_Call {
+	return &MockInstance_Create_Call{Call: _e.mock.On("Create", ctx, key, name, debugMain)}
 }
 
-func (_c *MockInstance_Create_Call) Run(run func(ctx context.Context, key string, name string)) *MockInstance_Create_Call {
+func (_c *MockInstance_Create_Call) Run(run func(ctx context.Context, key string, name string, debugMain bool)) *MockInstance_Create_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(string), args[2].(string))
+		run(args[0].(context.Context), args[1].(string), args[2].(string), args[3].(bool))
 	})
 	return _c
 }
@@ -170,7 +171,7 @@ func (_c *MockInstance_Create_Call) Return(_a0 types.Instance, _a1 error) *MockI
 	return _c
 }
 
-func (_c *MockInstance_Create_Call) RunAndReturn(run func(context.Context, string, string) (types.Instance, error)) *MockInstance_Create_Call {
+func (_c *MockInstance_Create_Call) RunAndReturn(run func(context.Context, string, string, bool) (types.Instance, error)) *MockInstance_Create_Call {
 	_c.Call.Return(run)
 	return _c
 }

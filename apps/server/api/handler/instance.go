@@ -96,13 +96,14 @@ func (h *InstanceHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 func (h *InstanceHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name string `json:"name"`
+		Name          string `json:"name"`
+		WMPFDebugMain bool   `json:"wmpf_debug_main"`
 	}
 	key, ok := writeRequest(w, r, &req)
 	if !ok {
 		return
 	}
-	i, err := h.instances.Create(r.Context(), key, req.Name)
+	i, err := h.instances.Create(r.Context(), key, req.Name, req.WMPFDebugMain)
 	httpbase.Respond(w, http.StatusCreated, i, err)
 }
 

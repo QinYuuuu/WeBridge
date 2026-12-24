@@ -41,8 +41,11 @@ func runWMPFSupervisor() error {
 }
 
 func runWMPFDebugger(ctx context.Context, root int) error {
-	cmd := exec.CommandContext(ctx, "/usr/local/bin/wmpfdebugger",
-		"--cdp-port", "62000", "--debug-port", "9421")
+	args := []string{"--cdp-port", "62000", "--debug-port", "9421"}
+	if debugMain, _ := strconv.ParseBool(strings.TrimSpace(os.Getenv("WMPF_DEBUG_MAIN"))); debugMain {
+		args = append(args, "--debug-main")
+	}
+	cmd := exec.CommandContext(ctx, "/usr/local/bin/wmpfdebugger", args...)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Start(); err != nil {
 		return err

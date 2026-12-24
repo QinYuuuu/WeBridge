@@ -24,7 +24,7 @@ import (
 )
 
 type Instance interface {
-	Create(ctx context.Context, key, name string) (types.Instance, error)
+	Create(ctx context.Context, key, name string, debugMain bool) (types.Instance, error)
 	Get(ctx context.Context, id string) (types.Instance, error)
 	List(ctx context.Context) ([]types.Instance, error)
 	Operation(ctx context.Context, id string) (types.Operation, error)
@@ -89,8 +89,9 @@ func (c *instanceComponentImpl) Close() error {
 
 func instanceDTO(i database.Instance) types.Instance {
 	return types.Instance{
-		Environment: maps.Clone(i.Environment),
-		ID:          i.PublicID, Name: i.Name, Desired: i.Desired, State: i.State,
+		Environment:   maps.Clone(i.Environment),
+		WMPFDebugMain: i.Environment["WMPF_DEBUG_MAIN"] == "true",
+		ID:            i.PublicID, Name: i.Name, Desired: i.Desired, State: i.State,
 		Boot: i.Boot, Generation: i.Generation, LastError: i.LastError, Pending: i.Pending,
 		Created: i.CreatedAt, Updated: i.UpdatedAt, Login: "UNKNOWN", Capabilities: []string{},
 	}
@@ -103,14 +104,19 @@ func operationDTO(op *database.Operation) types.Operation {
 	}
 }
 
-func (c *instanceComponentImpl) Create(ctx context.Context, key, name string) (types.Instance, error) {
+func (c *instanceComponentImpl) Create(ctx context.Context, key, name string, debugMain bool) (types.Instance, error) {
 	name = strings.TrimSpace(name)
 	if utf8.RuneCountInString(name) > 64 || strings.ContainsRune(name, '\x00') {
 		return types.Instance{}, types.ErrInvalid
 	}
+	environment := maps.Clone(c.environment)
+	if environment == nil {
+		environment = make(map[string]string)
+	}
+	environment["WMPF_DEBUG_MAIN"] = strconv.FormatBool(debugMain)
 	i, err := c.instances.Create(ctx, &database.Instance{
 		PublicID: "inst_" + uuid.NewString(), CreateKey: key, Name: name,
-		Environment: maps.Clone(c.environment),
+		Environment: environment,
 	})
 	if err != nil {
 		return types.Instance{}, err

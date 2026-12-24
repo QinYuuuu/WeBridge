@@ -116,6 +116,10 @@ WMPFDebugger 是 GPLv2，bridge 是 MIT。构建镜像会把对应许可证放�
 
 ## 故障排查
 
+需要查看 CDP 命令收发时，在前端「创建实例」弹窗中勾选「开启调试日志」。默认不勾选，每个实例单独设置，后续启动沿用；列表会标记「调试日志已开启」。创建接口支持布尔字段 `wmpf_debug_main`，例如 `{"name":"调试实例","wmpf_debug_main":true}`，省略时关闭。
+
+平台将选择保存到实例环境变量 `WMPF_DEBUG_MAIN`，Worker 在启用时为调试器追加 `--debug-main`，日志包含发出的协议消息和收到的解码内容。该选项由创建请求决定，不从 Server 配置或环境变量读取。首次使用需构建支持此开关的 Worker 镜像，之后创建不同设置的实例无需重建镜像。调试日志可能包含业务数据和凭据，仅在排查时勾选。
+
 调试器日志在容器日志里，看到 `[frida] script loaded, WMPF version: 26281` 才算 attach 成功。也可以用 Worker 的状态接口：
 
 ```powershell

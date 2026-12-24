@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"webridge/apps/server/builder/store/database"
+	"webridge/apps/server/common/types"
 )
 
 func TestFinishOnlyAppliesToCurrentOperation(t *testing.T) {
@@ -84,4 +85,8 @@ func TestInstancePersistenceAndCreateRetry(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, saved, replayed)
+	_, err = instances.Create(ctx, &database.Instance{
+		PublicID: "ignored", Name: "beta", CreateKey: "beta", Environment: map[string]string{"WMPF_DEBUG_MAIN": "true"},
+	})
+	require.ErrorIs(t, err, types.ErrConflict)
 }

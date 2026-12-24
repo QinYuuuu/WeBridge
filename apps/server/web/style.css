@@ -195,6 +195,15 @@ input {
 form .actions {
   margin-top: 28px;
 }
+.debug-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.debug-option input {
+  width: auto;
+  margin: 0;
+}
 #build-dialog {
   width: min(680px, 100% - 32px);
 }

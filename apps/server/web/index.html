@@ -65,6 +65,8 @@
         <label for="name">实例名称</label>
         <input id="name" required maxlength="64" autocomplete="off" autofocus placeholder="例如，开发测试" />
         <p>新实例默认停止。首次启动会创建容器，之后启动会复用原容器。</p>
+        <label class="debug-option"><input type="checkbox" id="wmpf-debug-main" aria-describedby="debug-note" /> 开启调试日志</label>
+        <p id="debug-note">用于排查小程序连接问题，后续启动沿用此设置。日志可能包含业务数据。</p>
         <p id="form-error" role="alert" hidden></p>
         <div class="actions">
           <button type="button" id="cancel">取消</button><button class="primary">创建</button>
