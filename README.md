@@ -8,7 +8,7 @@ Manage isolated instances and preview the WeChat window in a browser. The [Worke
 
 ## Run locally
 
-Use the Go toolchain in [go.work](go.work) and the [native WSLC CLI](https://learn.microsoft.com/en-us/windows/wsl/wsl-container) on Windows. The Docker backend selected by default on other platforms is a placeholder. Copy [config.example.toml](config.example.toml) to `config.toml`. Both `WEBRIDGE_API_KEY` and `MCP_TOKEN` are required. Set two independent random values at the top level of `config.toml`. A non-empty environment variable overrides its matching file value. To use credentials for this PowerShell session only, run the following commands from the repository root.
+Use the Go toolchain in [go.work](go.work) and the [native WSLC CLI](https://learn.microsoft.com/en-us/windows/wsl/wsl-container) on Windows. Local Docker Engine / Docker Desktop in Linux container mode is also supported, with the Docker CLI and Buildx installed. Set `runtime = "docker"` at the top level of `config.toml` to select Docker. Windows defaults to WSLC; other platforms default to Docker. Copy [config.example.toml](config.example.toml) to `config.toml`. Both `WEBRIDGE_API_KEY` and `MCP_TOKEN` are required. Set two independent random values at the top level of `config.toml`. A non-empty environment variable overrides its matching file value. To use credentials for this PowerShell session only, run the following commands from the repository root.
 
 ```powershell
 $env:WEBRIDGE_API_KEY = [guid]::NewGuid().ToString("N")
@@ -18,7 +18,7 @@ go run ./apps/server
 
 Open the [console](http://127.0.0.1:3780), choose **构建 Worker 镜像**, then click **开始构建**. Close and reopen the dialog to check progress. Skip this step if you already have a local `webridge/wechat:local` image with the `webridge.worker.port`, `webridge.worker.environment=1` and `webridge.wmpf.port` labels.
 
-Each build needs network access. The host Go toolchain cross-compiles the Worker for Linux amd64 and downloads missing modules as needed. WSLC builds a single `webridge/wechat:local` image from Debian Bookworm slim with the build cache disabled. It installs system dependencies and WeChat, then adds the Worker binary. No prebuilt WeChat image is required. See the [build requirements](docs/wechat-launch.zh-CN.md#准备本地运行环境).
+Each build needs network access. The host Go toolchain cross-compiles the Worker for Linux amd64 and downloads missing modules as needed. The selected runtime builds a single `webridge/wechat:local` image from Debian Bookworm slim with the build cache disabled. It installs system dependencies and WeChat, then adds the Worker binary. No prebuilt WeChat image is required. See the [build requirements](docs/wechat-launch.zh-CN.md#准备本地运行环境).
 
 To use multiple instances from one Agent, configure `http://127.0.0.1:3780/mcp`. No platform token is required. Use `list_instances`, then add `instance_id` to any bridge tool's original arguments. The platform discovers all tools from running Workers, preserves their names, parameter schemas and results, and opens and closes the selected Worker's MCP session for each call. See [Platform MCP](docs/wmpf-debugger.zh-CN.md#平台-mcp).
 
@@ -41,19 +41,21 @@ At startup the server reads `config.toml` from the working directory and uses de
 
 Instances start in `STOPPED`. An instance becomes `RUNNING` after a successful health check. The details dialog checks login status about every five seconds even with preview off. The Worker infers `LOGGED_IN` from the main WeChat window and `LOGGED_OUT` from the sign-in window. Ambiguous cases return `UNKNOWN`.
 
-**Stopping an instance preserves its container and local WeChat data.** The console closes previews and control sessions and runs `wslc stop`. The next start uses `wslc start` with the original image, saved environment and port bindings. WeChat may still require sign-in. Closing the server leaves containers running.
+**Stopping an instance preserves its container and local WeChat data.** The console closes previews and control sessions and runs `wslc stop` or `docker stop`. The next start uses the selected runtime's `start` command with the original image, saved environment and port bindings. WeChat may still require sign-in. Closing the server leaves containers running.
 
 Choose **删除** to close previews and control sessions, remove the container and its local WeChat data, and remove the instance from the list. You cannot restart a deleted ID. If cleanup fails, the instance stays visible so you can retry. SQLite retains the instance marked as deleted and its operation history.
 
-Use a single server process per SQLite file. When `db_path` is empty, WSLC uses `.webridge/instances-wslc.db`. On startup the controller checks container identity and resumes pending lifecycle operations.
+Use a single server process per SQLite file. When `db_path` is empty, WSLC uses `.webridge/instances-wslc.db` and Docker uses `.webridge/instances-docker.db`. On startup the controller checks container identity and resumes pending lifecycle operations.
+
+Docker uses the context / daemon selected in the server's environment. Its published loopback ports must be reachable from the local server; remote Docker hosts are not supported. Docker builds target `linux/amd64` and load the image into the selected daemon. WSLC and Docker have separate images and instances, so build the image again after switching runtimes. The server continues to run on the host.
 
 ## Worker HTTP
 
-The control center reads `WEBRIDGE_API_KEY` and `MCP_TOKEN` from `config.toml` or the environment and saves them with each new instance. WSLC passes the saved variables into the container; no Worker configuration file is mounted. Worker port `23100` is mapped to a random port on `127.0.0.1`. Find it with `wslc container ls`. Changing the server credentials affects newly created instances after a server restart. Existing instances keep their saved credentials, which the server also uses for status, preview and control requests.
+The control center reads `WEBRIDGE_API_KEY` and `MCP_TOKEN` from `config.toml` or the environment and saves them with each new instance. The selected runtime passes the saved variables into the container; no Worker configuration file is mounted. Worker port `23100` is mapped to a random port on `127.0.0.1`. Find it with `wslc container ls` or `docker container ls`. Changing the server credentials affects newly created instances after a server restart. Existing instances keep their saved credentials, which the server also uses for status, preview and control requests.
 
 `GET /health` checks X11 and the WeChat process. Send `Authorization: Bearer <API_KEY>` for `GET /v1/wechat/status` (JSON) and `GET /v1/wechat/frame` (PNG). The worker composites verified WeChat windows, including pop-ups and supported WeChatAppEx windows, in stacking order. PNG previews are read-only by default. A frame may contain a sign-in code or private conversations. Keep it in memory. This key protects only the worker endpoints. The management REST API has no authentication.
 
-The [server client](apps/server/builder/worker/client.go) discovers the current WSLC loopback port when reading a running instance with a configured key. `GET /v1/instances/{id}` includes a live `wechat` object or a separate `worker_error`. List requests skip Worker calls. The server uses each instance’s saved key even after its own environment changes.
+The [server client](apps/server/builder/worker/client.go) discovers the current container loopback port when reading a running instance with a configured key. `GET /v1/instances/{id}` includes a live `wechat` object or a separate `worker_error`. List requests skip Worker calls. The server uses each instance’s saved key even after its own environment changes.
 
 Open **详情与登录 → 开启预览** on a running instance. Scan the code using WeChat and confirm on your phone. The read-only preview may show private conversations. Check the account yourself. The checkbox is local to the preview. QR detection cannot confirm sign-in or expiry. Closing the preview leaves WeChat running.
 
@@ -69,7 +71,7 @@ Use a random per-page UUID in `X-Preview-Token` for all three preview requests. 
 
 | Request | Response |
 | --- | --- |
-| `POST /v1/worker-image/build` | WSLC only. Send `{}` to start a build or join the active one. Returns 202 with the build state and log |
+| `POST /v1/worker-image/build` | WSLC and Docker. Send `{}` to start a build or join the active one. Returns 202 with the build state and log |
 | `GET /v1/worker-image/build` | Latest build state and last 16 KiB of output, held in memory until the next build or server restart |
 | `POST /v1/instances` | 201 with instance details. Send `{"name":"Example"}` or `{}`. Maximum name length is 64 characters |
 | `GET /v1/instances` | Runtime and items |

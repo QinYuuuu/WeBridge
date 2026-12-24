@@ -8,7 +8,7 @@ WeBridge 自有代码采用 [MIT 许可证](LICENSE)。第三方代码和随附�
 
 ## 启动
 
-使用 [go.work](go.work) 指定的 Go 工具链和 [WSL 自带的 `wslc.exe`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container)。其他平台默认选择的 Docker 后端目前仅为占位实现。首次配置时，将 [config.example.toml](config.example.toml) 复制为 `config.toml`，在文件顶层为 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN` 分别填写独立的随机值。两项均为必填项，非空的同名环境变量优先。若只想在当前 PowerShell 会话中设置凭据，可在仓库根目录运行以下命令。
+使用 [go.work](go.work) 指定的 Go 工具链和 [WSL 自带的 `wslc.exe`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container)。也可使用本机 Docker Engine / Docker Desktop（Linux 容器模式，需安装 Docker CLI 和 Buildx），在 `config.toml` 顶层设置 `runtime = "docker"`。Windows 默认使用 WSLC，其他平台默认使用 Docker。首次配置时，将 [config.example.toml](config.example.toml) 复制为 `config.toml`，在文件顶层为 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN` 分别填写独立的随机值。两项均为必填项，非空的同名环境变量优先。若只想在当前 PowerShell 会话中设置凭据，可在仓库根目录运行以下命令。
 
 ```powershell
 $env:WEBRIDGE_API_KEY = [guid]::NewGuid().ToString("N")
@@ -18,7 +18,7 @@ go run ./apps/server
 
 打开[实例管理页](http://127.0.0.1:3780)，点击 **构建 Worker 镜像**，再点击 **开始构建**。可以关闭弹窗，稍后点击 **查看构建进度** 查看日志。已有带端口标签的 `webridge/wechat:local` 镜像时可直接启动实例。
 
-每次构建都需要联网，无需预先制作微信镜像。Server 用本机 Go 工具链交叉编译 Linux amd64 Worker，按需下载 Go 模块。WSLC 从 Debian Bookworm slim 开始，禁用构建缓存，安装系统依赖和微信，再加入 Worker，生成一个 `webridge/wechat:local` 镜像。详见[构建环境要求](docs/wechat-launch.zh-CN.md#准备本地运行环境)。
+每次构建都需要联网，无需预先制作微信镜像。Server 用本机 Go 工具链交叉编译 Linux amd64 Worker，按需下载 Go 模块。选定的容器后端从 Debian Bookworm slim 开始，禁用构建缓存，安装系统依赖和微信，再加入 Worker，生成一个 `webridge/wechat:local` 镜像。详见[构建环境要求](docs/wechat-launch.zh-CN.md#准备本地运行环境)。
 
 **一个 Agent 操作多个实例**。本机客户端直接连接 `http://127.0.0.1:3780/mcp`，无需配置平台密钥。用 `list_instances` 获取实例 ID，在 bridge 工具的原参数中增加 `instance_id` 即可调用。平台动态发现全部 Worker 工具，保留原名、参数定义和返回内容，并自动建立和释放 MCP 会话。详见[平台 MCP](docs/wmpf-debugger.zh-CN.md#平台-mcp)。
 
@@ -40,9 +40,11 @@ go run ./apps/server
 服务启动时读取当前工作目录的 `config.toml`，文件不存在时，凭据须通过环境变量提供，其他设置使用默认值。可参考 [config.example.toml](config.example.toml) 在文件开头设置 `port`（默认 `3780`）、`runtime` 和 `db_path`。修改后重启服务。原有的 `PORT` 环境变量及 `-runtime`、`-db` 参数已停用。
 
 - 新实例默认停止。Worker HTTP 健康检查确认私有显示可用且微信主进程运行后，实例进入 `RUNNING`。打开「详情与登录」后，页面约每 5 秒查询一次登录状态，无需开启预览。Worker 识别到微信主窗口时显示「已登录」，识别到登录窗口时显示「未登录」，无法判断时显示「未确认」。
-- **停止实例**会关闭预览和接管，执行 `wslc stop`，保留容器和微信数据。再次启动使用 `wslc start`，沿用容器创建时的镜像、环境变量和端口映射。微信是否要求重新登录由客户端决定。退出控制中心不会停止容器。
+- **停止实例**会关闭预览和接管，执行 `wslc stop` 或 `docker stop`，保留容器和微信数据。再次启动使用对应后端的 `start`，沿用容器创建时的镜像、环境变量和端口映射。微信是否要求重新登录由客户端决定。退出控制中心不会停止容器。
 - **删除实例**会关闭预览和接管，清理容器及其中的微信数据，并从列表中移除实例。原 ID 无法再次启动。清理失败时实例仍可见，可排除故障后重试。SQLite 保留标记为已删除的实例记录和操作历史。
-- `db_path` 留空时，WSLC 使用 `.webridge/instances-wslc.db`。每套数据使用一个控制中心进程。启动时会核对实例记录和容器身份，恢复未完成的启动、停止和删除请求。
+- `db_path` 留空时，WSLC 使用 `.webridge/instances-wslc.db`，Docker 使用 `.webridge/instances-docker.db`。每套数据使用一个控制中心进程。启动时会核对实例记录和容器身份，恢复未完成的启动、停止和删除请求。
+
+Docker 使用启动 Server 的终端中选定的 context / daemon，必须能从本机访问其发布到 `127.0.0.1` 的端口，不支持远程 Docker 主机。镜像构建固定使用 `linux/amd64` 并加载到当前 daemon。切换 WSLC 和 Docker 后需要分别构建镜像，两者不共享镜像和实例。Server 仍在宿主机运行。
 
 ## 从浏览器扫码
 
@@ -62,13 +64,13 @@ go run ./apps/server
 
 控制中心从 `config.toml` 或环境变量读取 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN`，创建实例时将它们保存到数据库，再传入容器。Worker 不再读取或挂载配置文件。容器内的 `23100` 端口映射到 `127.0.0.1` 的随机端口。修改 Server 的凭据并重启，只影响之后创建的实例；已有实例继续沿用保存的凭据，Server 查询状态、预览和接管操作也使用该实例保存的 API key。
 
-[Server 客户端](apps/server/builder/worker/client.go)通过 WSLC 自动查找当前容器的回环端口。查询运行中实例的详情时，控制中心使用 `Authorization: Bearer <API_KEY>` 获取实时微信状态。成功时响应包含 `wechat`，失败时包含 `worker_error`，不改变实例启停结果。未配置密钥时跳过查询并禁用预览。实例列表不逐个请求 Worker。详见[调用示例和返回码](docs/wechat-launch.zh-CN.md#worker-http)。
+[Server 客户端](apps/server/builder/worker/client.go)通过选定的容器后端自动查找当前容器的回环端口。查询运行中实例的详情时，控制中心使用 `Authorization: Bearer <API_KEY>` 获取实时微信状态。成功时响应包含 `wechat`，失败时包含 `worker_error`，不改变实例启停结果。未配置密钥时跳过查询并禁用预览。实例列表不逐个请求 Worker。详见[调用示例和返回码](docs/wechat-launch.zh-CN.md#worker-http)。
 
 ## 接口
 
 | 请求 | 行为 |
 | --- | --- |
-| `POST /v1/worker-image/build` | 仅支持 WSLC。提交 `{}` 启动构建，已有构建进行时复用该任务。返回 202 和构建状态、日志 |
+| `POST /v1/worker-image/build` | 支持 WSLC 和 Docker。提交 `{}` 启动构建，已有构建进行时复用该任务。返回 202 和构建状态、日志 |
 | `GET /v1/worker-image/build` | 返回最近一次构建状态和最后 16 KiB 日志。启动下一次构建或重启服务时清空 |
 | `POST /v1/instances` | 提交 `{"name":"测试实例","wmpf_debug_main":false}` 或 `{}`，返回 201 和实例信息。名称最长 64 个字符，调试日志默认关闭，可在创建弹窗勾选开启，后续启动沿用 |
 | `GET /v1/instances` | 返回 `runtime` 和 `items` |

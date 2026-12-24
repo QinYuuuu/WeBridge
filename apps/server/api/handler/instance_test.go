@@ -21,7 +21,7 @@ const key = "test-key-0123456789"
 func newHandler(t *testing.T) (*handler.InstanceHandler, *mockcomponent.MockInstance) {
 	t.Helper()
 	c := mockcomponent.NewMockInstance(t)
-	return handler.NewInstanceHandlerWithComponent(c, "wslc"), c
+	return handler.NewTestInstanceHandler(c, nil, "wslc"), c
 }
 
 func post(body string) *http.Request {

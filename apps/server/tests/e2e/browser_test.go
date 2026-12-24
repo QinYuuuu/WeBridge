@@ -49,7 +49,7 @@ func TestInstanceConsole(t *testing.T) {
 }
 
 func runBrowser(t *testing.T, c component.Instance, mode string) {
-	api := router.NewWithHandler(handler.NewInstanceHandlerWithComponent(c, mode))
+	api := router.NewWithHandler(handler.NewTestInstanceHandler(c, component.NewImageBuild(), mode))
 	defer api.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})

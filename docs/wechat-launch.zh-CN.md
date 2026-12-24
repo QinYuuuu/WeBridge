@@ -1,16 +1,24 @@
 # 微信 Worker 启动与验收
 
-[Go 控制中心](../README.zh-CN.md)使用本机 Go 工具链编译 Worker，并通过 WSLC [打包本地镜像](../apps/worker/Dockerfile)。容器通过 `xvfb-run` 和 `dbus-run-session` 启动 Worker，由 Worker 启动微信。微信主进程退出后 Worker 也会退出。
+[Go 控制中心](../README.zh-CN.md)使用本机 Go 工具链编译 Worker，并通过 WSLC 或 Docker [打包本地镜像](../apps/worker/Dockerfile)。容器通过 `xvfb-run` 和 `dbus-run-session` 启动 Worker，由 Worker 启动微信。微信主进程退出后 Worker 也会退出。
 
 ## 准备本地运行环境
 
-安装 [go.work](../go.work) 指定的 Go 工具链和 WSLC。WSLC 从 Amazon ECR Public 获取 `public.ecr.aws/docker/library/debian:bookworm-slim`，Go 按本机模块代理配置下载缺少的依赖。无需提前构建或导入微信镜像。
+安装 [go.work](../go.work) 指定的 Go 工具链以及 WSLC 或本机 Docker Engine / Docker Desktop（Linux 容器模式，需安装 Docker CLI 和 Buildx）。镜像构建从 Amazon ECR Public 获取 `public.ecr.aws/docker/library/debian:bookworm-slim`，Go 按本机模块代理配置下载缺少的依赖。无需提前构建或导入微信镜像。
 
-每次构建使用 `wslc build --no-cache`，需要访问 Debian 软件源和微信官网。[Dockerfile](../apps/worker/Dockerfile) 从官方地址下载并安装当前的 Linux x86_64 微信安装包，不固定 SHA-256、微信版本或 WMPF 版本。上游更新安装包后，重新构建会安装新版；小程序调试仍需匹配的调试器配置，详见[版本绑定](wmpf-debugger.zh-CN.md#版本绑定)。
+每次 WSLC 构建使用 `wslc build --no-cache`，需要访问 Debian 软件源和微信官网。[Dockerfile](../apps/worker/Dockerfile) 从官方地址下载并安装当前的 Linux x86_64 微信安装包，不固定 SHA-256、微信版本或 WMPF 版本。上游更新安装包后，重新构建会安装新版；小程序调试仍需匹配的调试器配置，详见[版本绑定](wmpf-debugger.zh-CN.md#版本绑定)。
+
+### 使用 Docker
+
+在 `config.toml` 顶层设置 `runtime = "docker"`，确认 `docker info` 能连接本机 Linux 容器服务，然后从仓库根目录启动 Server。页面上的镜像构建、实例管理、预览、接管和 MCP 使用同一套入口。
+
+Docker 构建使用 `docker build --no-cache --progress plain --platform linux/amd64 --load`，将结果加载到当前 daemon 的镜像存储；参数见 [Docker 构建文档](https://docs.docker.com/reference/cli/docker/buildx/build/)。Worker 构建和运行均固定为 `linux/amd64`；ARM 主机需要额外的 amd64 模拟支持，微信和调试器在模拟环境中的兼容性尚未验证。
+
+Docker 使用启动 Server 的终端中选定的 context / daemon。Server 必须能访问 daemon 发布到 `127.0.0.1` 的端口，不支持远程 Docker 主机。Server 仍在宿主机运行。Docker 与 WSLC 的镜像存储独立；默认数据库分别为 `.webridge/instances-docker.db` 和 `.webridge/instances-wslc.db`，切换运行时后需要分别构建镜像。自定义 `db_path` 时也应为不同运行时和 daemon 使用不同数据库。
 
 ## Worker HTTP
 
-在启动 Server 的终端设置两个独立的随机环境变量 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN`。平台创建实例时保存这些变量，WSLC 启动容器时传入保存值；Worker 直接读取环境变量，不再挂载配置文件。
+在启动 Server 的终端设置两个独立的随机环境变量 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN`。平台创建实例时保存这些变量，选定的容器后端启动容器时传入保存值；Worker 直接读取环境变量，不再挂载配置文件。
 
 ```powershell
 $env:WEBRIDGE_API_KEY = [guid]::NewGuid().ToString("N")
@@ -18,9 +26,9 @@ $env:MCP_TOKEN = [guid]::NewGuid().ToString("N")
 go run ./apps/server
 ```
 
-打开控制台的 **构建 Worker 镜像**，点击 **开始构建**。Server 交叉编译 Linux amd64 Worker，再由 WSLC 从 Debian 构建 `webridge/wechat:local`。Dockerfile 将 `WEBRIDGE_WORKER_PORT` 固定为 `23100`，供 Worker 和健康检查使用。配置密钥后，Server 根据镜像标签 `webridge.worker.port` 将容器端口映射到本机随机端口。新容器要求 `webridge.worker.environment=1` 标签，以确认镜像支持从环境变量读取凭据；旧镜像需要重新构建。构建最长运行一小时，关闭页面不影响构建，退出控制中心会中止构建。
+打开控制台的 **构建 Worker 镜像**，点击 **开始构建**。Server 交叉编译 Linux amd64 Worker，再由选定的容器后端从 Debian 构建 `webridge/wechat:local`。Dockerfile 将 `WEBRIDGE_WORKER_PORT` 固定为 `23100`，供 Worker 和健康检查使用。配置密钥后，Server 根据镜像标签 `webridge.worker.port` 将容器端口映射到本机随机端口。新容器要求 `webridge.worker.environment=1` 标签，以确认镜像支持从环境变量读取凭据；旧镜像需要重新构建。构建最长运行一小时，关闭页面不影响构建，退出控制中心会中止构建。
 
-从控制台启动实例。日常使用直接打开浏览器预览即可。若需单独测试 Worker，用 `wslc container ls` 查看端口映射，将示例端口换成本机端口，在 PowerShell 7 的提示中输入该实例创建时使用的 API key。
+从控制台启动实例。日常使用直接打开浏览器预览即可。若需单独测试 Worker，用 `wslc container ls` 或 `docker container ls` 查看端口映射，将示例端口换成本机端口，在 PowerShell 7 的提示中输入该实例创建时使用的 API key。
 
 ```powershell
 $base = 'http://127.0.0.1:62151'

@@ -14,7 +14,7 @@ $env:MCP_TOKEN = [guid]::NewGuid().ToString("N")
 go run ./apps/server
 ```
 
-平台使用 `runtime = "wslc"`，`WEBRIDGE_API_KEY` 和 `MCP_TOKEN` 需要同时设置。Worker 直接读取容器环境变量，不读取配置文件。重新构建 Worker 镜像并新建实例。镜像需要 `webridge.worker.environment=1` 和 `webridge.wmpf.port` 标签；旧镜像会返回 `IMAGE_UNAVAILABLE` 或 `WMPF_IMAGE_UNAVAILABLE`。
+平台使用 `runtime = "wslc"` 或 `runtime = "docker"`，`WEBRIDGE_API_KEY` 和 `MCP_TOKEN` 需要同时设置。Worker 直接读取容器环境变量，不读取配置文件。重新构建 Worker 镜像并新建实例。镜像需要 `webridge.worker.environment=1` 和 `webridge.wmpf.port` 标签；旧镜像会返回 `IMAGE_UNAVAILABLE` 或 `WMPF_IMAGE_UNAVAILABLE`。
 
 ## 平台 MCP
 
@@ -99,7 +99,7 @@ tool_timeout_sec = 60
 - 容器以 root 启动 `webridge-wmpf-boot`，它把 `CAP_SYS_PTRACE` 放进调试器 supervisor 的 ambient 集合，然后立即 `setpriv` 降到 UID 10001；最终 pid 1 是 `tini`。
 - 调试器以 UID 10001 运行，有效能力只有 `CAP_SYS_PTRACE`，仍带 `no_new_privs`。微信、Worker 和 `WeChatAppEx` 的能力集保持为空。
 - 容器的 bounding set 增加 `SYS_PTRACE`、`SETUID`、`SETGID`；非 root 进程无法使用它们，`SETUID/SETGID` 只用于启动脚本降权。
-- 调试器的 `9421`（私有调试协议）和 `62000`（CDP）只监听容器内部；只有 MCP 的 `43827` 通过 `wslc` 发布到宿主机的 `127.0.0.1` 随机端口。
+- 调试器的 `9421`（私有调试协议）和 `62000`（CDP）只监听容器内部；只有 MCP 的 `43827` 通过 `wslc` 或 `docker` 发布到宿主机的 `127.0.0.1` 随机端口。
 - Worker 读取 `WEBRIDGE_API_KEY` 环境变量；bridge 继承 `MCP_TOKEN`。启动环境由平台随实例保存。boot 脚本只负责启动调试器 supervisor 和降权，不读取或写入凭据文件。
 
 修改 Server 的环境变量不会更改已有实例的凭据。需要轮换某个实例的凭据时，应使用新凭据创建新实例。

@@ -1,4 +1,6 @@
 port = 3780
+# Use "docker" for local Docker Engine / Docker Desktop (Linux containers).
+# When omitted: Windows defaults to "wslc", other platforms to "docker".
 runtime = "wslc"
 # Leave empty to use .webridge/instances-<runtime>.db.
 db_path = ""

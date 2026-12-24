@@ -149,11 +149,14 @@ async function refresh(force = false) {
     const data = await request('instances')
     if (current !== revision) return
     const { items, runtime } = data
-    if (runtime === 'wslc' && byId('build').hidden) {
+    buildLabels.IDLE = runtime === 'docker'
+      ? '请确认本机已安装 Go、Docker 和 Buildx，并启动 Docker 的 Linux 容器服务。'
+      : '请确认本机已安装 Go 和 WSLC。'
+    if ((runtime === 'wslc' || runtime === 'docker') && byId('build').hidden) {
       byId('build').hidden = false
       updateBuild()
     }
-    byId('runtime').textContent = { mock: '模拟环境', docker: 'Docker', wslc: 'WSLC · Linux 微信' }[runtime] ?? runtime
+    byId('runtime').textContent = { mock: '模拟环境', docker: 'Docker · Linux 微信', wslc: 'WSLC · Linux 微信' }[runtime] ?? runtime
     byId('description').textContent =
       runtime === 'mock'
         ? '当前为模拟环境，不会启动微信。'
