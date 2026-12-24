@@ -83,6 +83,10 @@ db_path = ""
 
 WEBRIDGE_API_KEY = ""
 MCP_TOKEN = ""
+
+[network]
+mode = "host"
+proxy = ""
 ```
 
 | 配置项 | 含义 |
@@ -92,8 +96,14 @@ MCP_TOKEN = ""
 | `db_path` | SQLite 路径；留空使用 `.webridge/instances-wslc.db` 或 `.webridge/instances-docker.db` |
 | `WEBRIDGE_API_KEY` | 必填，控制中心访问 Worker HTTP API 的凭据 |
 | `MCP_TOKEN` | 必填，直连 Worker MCP bridge 的另一项独立凭据 |
+| `network.mode` | 默认 `host`，使用容器默认网络，Worker API 和 MCP 端口映射到宿主机回环地址。WSLC 仅支持此模式，Docker 的 `internal` 尚未实现 |
+| `network.proxy` | 留空时直接出网。可填写容器能访问的 HTTP CONNECT 或 SOCKS5 代理，例如 `http://192.168.1.10:3128` 或 `socks5://192.168.1.10:1080` |
 
 在文件中填写两个独立的随机凭据，或按下一步通过环境变量设置。非空的同名环境变量优先于文件值。这两项凭据用于 Worker 连接，不会为管理网页增加登录鉴权。配置在启动时从工作目录读取，修改后需重启控制中心。
+
+**可选的 Worker 出网代理**。非空的 `WEBRIDGE_PROXY_URL` 环境变量优先于 `network.proxy`。省略 `network.proxy` 时仍兼容旧版顶层 `WEBRIDGE_PROXY_URL`。地址必须包含端口，不支持用户名和密码。容器里的 `127.0.0.1` 指向容器自身。
+
+启用代理后，Worker 启动脚本使用 `NET_ADMIN` 配置转发，再降权启动微信。外部 IPv4 TCP 连接强制经过代理，代理不可用时不会回退到直连。外部 IPv6 TCP 连接会被阻止，UDP 和常规 DNS 查询不经过该代理。**代理设置随实例保存**，更改后重启控制中心并创建新实例。旧镜像缺少代理支持时，先重新构建 Worker 镜像。
 
 ### 3. 启动控制中心
 

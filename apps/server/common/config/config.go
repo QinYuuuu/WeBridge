@@ -4,26 +4,73 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
 )
 
 type Config struct {
-	Port         uint16 `toml:"port"`
-	Runtime      string `toml:"runtime"`
-	DBPath       string `toml:"db_path"`
-	WorkerAPIKey string `toml:"WEBRIDGE_API_KEY" json:"-"`
-	MCPToken     string `toml:"MCP_TOKEN" json:"-"`
+	Port         uint16  `toml:"port"`
+	Runtime      string  `toml:"runtime"`
+	DBPath       string  `toml:"db_path"`
+	WorkerAPIKey string  `toml:"WEBRIDGE_API_KEY" json:"-"`
+	MCPToken     string  `toml:"MCP_TOKEN" json:"-"`
+	Network      Network `toml:"network"`
+}
+
+// Mode describes how the control center reaches Workers. Host keeps the
+// runtime's default network and loopback port mappings.
+type Network struct {
+	Mode  string `toml:"mode"`
+	Proxy string `toml:"proxy" json:"-"`
+}
+
+const (
+	NetworkHost     = "host"
+	NetworkInternal = "internal"
+)
+
+var proxyAddress = regexp.MustCompile(`^(http|socks5)://[a-zA-Z0-9][a-zA-Z0-9_.-]*:([1-9][0-9]{0,4})$`)
+
+func (n Network) Validate(runtimeName string) error {
+	switch n.Mode {
+	case "", NetworkHost: // A zero-value programmatic Config also uses host.
+	case NetworkInternal:
+		if runtimeName == "wslc" {
+			return errors.New("WSLC only supports network.mode = \"host\"")
+		}
+		return errors.New("Docker network.mode = \"internal\" is not implemented yet")
+	default:
+		return errors.New("network.mode must be host or internal")
+	}
+	if n.Proxy == "" {
+		return nil
+	}
+	matches := proxyAddress.FindStringSubmatch(n.Proxy)
+	if matches == nil {
+		return errors.New("network.proxy (WEBRIDGE_PROXY_URL) must be http://host:port or socks5://host:port")
+	}
+	if _, err := strconv.ParseUint(matches[2], 10, 16); err != nil {
+		return errors.New("network.proxy (WEBRIDGE_PROXY_URL) port must be between 1 and 65535")
+	}
+	return nil
 }
 
 func Load() (*Config, error) {
-	cfg := &Config{Port: 3780, Runtime: "docker"}
+	var file struct {
+		Config
+		LegacyProxy string `toml:"WEBRIDGE_PROXY_URL"`
+	}
+	cfg := &file.Config
+	cfg.Port, cfg.Runtime = 3780, "docker"
+	cfg.Network.Mode = NetworkHost
 	if runtime.GOOS == "windows" {
 		cfg.Runtime = "wslc"
 	}
-	meta, err := toml.DecodeFile("config.toml", cfg)
+	meta, err := toml.DecodeFile("config.toml", &file)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("load config.toml: %w", err)
 	}
@@ -36,8 +83,23 @@ func Load() (*Config, error) {
 	if cfg.DBPath == "" {
 		cfg.DBPath = ".webridge/instances-" + cfg.Runtime + ".db"
 	}
-	cfg.WorkerAPIKey = credential("WEBRIDGE_API_KEY", cfg.WorkerAPIKey)
-	cfg.MCPToken = credential("MCP_TOKEN", cfg.MCPToken)
+	for _, key := range meta.Undecoded() {
+		if len(key) > 0 && strings.EqualFold(key[0], "network") {
+			return nil, fmt.Errorf("config.toml: unknown network setting %q", key.String())
+		}
+	}
+	if cfg.Network.Mode == "" {
+		return nil, errors.New("config.toml: network.mode cannot be empty")
+	}
+	if !meta.IsDefined("network", "proxy") {
+		cfg.Network.Proxy = file.LegacyProxy
+	}
+	cfg.Network.Proxy = setting("WEBRIDGE_PROXY_URL", cfg.Network.Proxy)
+	if err := cfg.Network.Validate(cfg.Runtime); err != nil {
+		return nil, fmt.Errorf("config.toml: %w", err)
+	}
+	cfg.WorkerAPIKey = setting("WEBRIDGE_API_KEY", cfg.WorkerAPIKey)
+	cfg.MCPToken = setting("MCP_TOKEN", cfg.MCPToken)
 	if cfg.WorkerAPIKey == "" || cfg.MCPToken == "" {
 		return nil, errors.New("WEBRIDGE_API_KEY and MCP_TOKEN are both required in config.toml or the environment")
 	}
@@ -50,7 +112,7 @@ func Load() (*Config, error) {
 	return cfg, nil
 }
 
-func credential(name, fileValue string) string {
+func setting(name, fileValue string) string {
 	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
 		return value
 	}

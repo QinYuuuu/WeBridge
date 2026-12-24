@@ -6,7 +6,39 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"webridge/apps/server/common/config"
 )
+
+func TestWSLCHostProxy(t *testing.T) {
+	rt, err := NewRuntime(&config.Config{Runtime: "wslc", Network: config.Network{Mode: "internal"}})
+	require.ErrorContains(t, err, "WSLC only supports")
+	require.Nil(t, rt)
+
+	image := wslcInfo{ID: "test"}
+	image.Config.Cmd = []string{"worker"}
+	image.Config.Labels = map[string]string{
+		"webridge.worker.environment": "1",
+		"webridge.worker.port":        "23100",
+		"webridge.wmpf.port":          "43827",
+	}
+	spec := Spec{InstanceID: "a", Environment: map[string]string{"WEBRIDGE_API_KEY": "key"}}
+	w := wslc{}
+	args, err := w.runArgs(spec, image)
+	require.NoError(t, err)
+	require.NotContains(t, args, "NET_ADMIN")
+	spec.Environment["WEBRIDGE_PROXY_URL"] = "socks5://proxy:1080"
+	_, err = w.runArgs(spec, image)
+	require.ErrorIs(t, err, ErrImageUnavailable)
+	image.Config.Labels["webridge.worker.proxy"] = "1"
+	args, err = w.runArgs(spec, image)
+	require.NoError(t, err)
+	require.Contains(t, args, "NET_ADMIN")
+	require.Contains(t, args, "WEBRIDGE_PROXY_URL=socks5://proxy:1080")
+	require.NotContains(t, args, "--network")
+	require.Contains(t, args, "127.0.0.1::23100")
+	require.Contains(t, args, "127.0.0.1::43827")
+}
 
 func TestWSLCAppExSandbox(t *testing.T) {
 	image := wslcInfo{ID: "test"}

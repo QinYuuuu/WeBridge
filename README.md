@@ -83,6 +83,10 @@ db_path = ""
 
 WEBRIDGE_API_KEY = ""
 MCP_TOKEN = ""
+
+[network]
+mode = "host"
+proxy = ""
 ```
 
 | Setting | Meaning |
@@ -92,8 +96,14 @@ MCP_TOKEN = ""
 | `db_path` | SQLite path; empty selects `.webridge/instances-wslc.db` or `.webridge/instances-docker.db` |
 | `WEBRIDGE_API_KEY` | Required credential for control-center requests to the Worker HTTP API |
 | `MCP_TOKEN` | Required, separate credential for direct access to each Worker's MCP bridge |
+| `network.mode` | Defaults to `host`. Workers keep the runtime's default network and publish API and MCP ports on host loopback. WSLC supports only this mode. Docker `internal` is reserved for future use |
+| `network.proxy` | Leave empty for direct access or specify a reachable HTTP CONNECT or SOCKS5 proxy, e.g. `http://192.168.1.10:3128` or `socks5://192.168.1.10:1080` |
 
 Set two independent random credentials in the file, or use the environment-variable examples below. Non-empty environment variables override file values. These credentials secure Worker connections; they do not add a login to the management console. Configuration is read from the working directory at startup, so restart the control center after editing it.
+
+**Optional Worker proxy.** A non-empty `WEBRIDGE_PROXY_URL` environment variable overrides `network.proxy`. Omitting `network.proxy` keeps support for the legacy top-level `WEBRIDGE_PROXY_URL`. Include the port and omit credentials. Inside a container, `127.0.0.1` refers to that container.
+
+When configured, the boot script uses `NET_ADMIN` to set up forwarding before dropping privileges and starting WeChat. Outbound IPv4 TCP connections must use the proxy, even if it goes offline. External IPv6 TCP is blocked. UDP and ordinary DNS queries stay outside the proxy. **Each instance keeps its original setting.** After a change, restart the control center and create a new instance. Rebuild older Worker images that lack proxy support first.
 
 ### 3. Start the control center
 

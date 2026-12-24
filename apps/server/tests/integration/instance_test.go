@@ -28,7 +28,7 @@ func TestNewInstanceComponent(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "instances.db")
 			closeDB := testutil.InitDB(t, path)
-			c, err := component.NewInstanceComponent(&config.Config{Runtime: mode})
+			c, err := component.NewInstanceComponent(&config.Config{Runtime: mode, Network: config.Network{Mode: "host", Proxy: "http://proxy:3128"}})
 			require.NoError(t, err)
 			item, err := c.Create(t.Context(), "key", "test", true)
 			require.NoError(t, err)
@@ -39,6 +39,7 @@ func TestNewInstanceComponent(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, item.Name, saved.Name)
 			require.Equal(t, "true", saved.Environment["WMPF_DEBUG_MAIN"])
+			require.Equal(t, "http://proxy:3128", saved.Environment["WEBRIDGE_PROXY_URL"])
 			require.True(t, item.WMPFDebugMain)
 
 			closeDB()
@@ -49,6 +50,9 @@ func TestNewInstanceComponent(t *testing.T) {
 			got, err := reopened.Get(t.Context(), item.ID)
 			require.NoError(t, err)
 			require.Equal(t, item, got)
+			plain, err := reopened.Create(t.Context(), "plain", "direct", false)
+			require.NoError(t, err)
+			require.NotContains(t, plain.Environment, "WEBRIDGE_PROXY_URL")
 		})
 	}
 }

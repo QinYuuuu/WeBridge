@@ -15,6 +15,18 @@ type Spec struct {
 	Environment map[string]string
 }
 
+// Only the boot script needs NET_ADMIN, before dropping to the Worker UID.
+// An older image would silently ignore the proxy and allow direct TCP.
+func (s Spec) proxyArgs(labels map[string]string) ([]string, error) {
+	if s.Environment["WEBRIDGE_PROXY_URL"] == "" {
+		return nil, nil
+	}
+	if labels["webridge.worker.proxy"] != "1" {
+		return nil, ErrImageUnavailable
+	}
+	return []string{"--cap-add", "NET_ADMIN"}, nil
+}
+
 type State struct {
 	Exists   bool
 	Running  bool
@@ -45,6 +57,9 @@ type Runtime interface {
 
 // NewRuntime creates the container runtime selected by the server configuration.
 func NewRuntime(cfg *config.Config) (Runtime, error) {
+	if err := cfg.Network.Validate(cfg.Runtime); err != nil {
+		return nil, err
+	}
 	switch cfg.Runtime {
 	case "wslc":
 		return NewWSLC(), nil
