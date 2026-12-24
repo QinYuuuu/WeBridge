@@ -5,6 +5,9 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +45,9 @@ type instanceComponentImpl struct {
 	workerClients worker.ClientFactory
 	wake          chan struct{}
 	previews      preview.Store
+	apiKey        string
+	wmpf          bool
+	environment   map[string]string
 }
 
 // NewInstanceComponent requires database.InitDB to have completed at startup.
@@ -50,11 +56,24 @@ func NewInstanceComponent(cfg *config.Config) (Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewInstanceComponentWithRuntime(rt, cfg.WorkerAPIKey), nil
+	c := newInstanceComponent(rt, cfg.WorkerAPIKey, cfg.WMPFEnabled)
+	if cfg.WMPFEnabled {
+		c.environment = map[string]string{
+			"MCP_TOKEN": cfg.MCPToken,
+			"MCP_HOST":  "0.0.0.0",
+			"MCP_PORT":  "43827",
+			"NODE_ENV":  "production",
+		}
+	}
+	return c, nil
 }
 
 // NewInstanceComponentWithRuntime uses the caller's runtime and the shared database.
 func NewInstanceComponentWithRuntime(rt container.Runtime, key string) Instance {
+	return newInstanceComponent(rt, key, false)
+}
+
+func newInstanceComponent(rt container.Runtime, key string, wmpf bool) *instanceComponentImpl {
 	return &instanceComponentImpl{
 		instances:     database.NewInstanceStore(),
 		operations:    database.NewOperationStore(),
@@ -62,6 +81,8 @@ func NewInstanceComponentWithRuntime(rt container.Runtime, key string) Instance 
 		workerClients: worker.NewClientFactory(key),
 		previews:      preview.GetStore(),
 		wake:          make(chan struct{}, 1),
+		apiKey:        strings.TrimSpace(key),
+		wmpf:          wmpf,
 	}
 }
 
@@ -72,7 +93,8 @@ func (c *instanceComponentImpl) Close() error {
 
 func instanceDTO(i database.Instance) types.Instance {
 	return types.Instance{
-		ID: i.PublicID, Name: i.Name, Desired: i.Desired, State: i.State,
+		Environment: maps.Clone(i.Environment),
+		ID:          i.PublicID, Name: i.Name, Desired: i.Desired, State: i.State,
 		Boot: i.Boot, Generation: i.Generation, LastError: i.LastError, Pending: i.Pending,
 		Created: i.CreatedAt, Updated: i.UpdatedAt, Login: "UNKNOWN", Capabilities: []string{},
 	}
@@ -92,6 +114,7 @@ func (c *instanceComponentImpl) Create(ctx context.Context, key, name string) (t
 	}
 	i, err := c.instances.Create(ctx, &database.Instance{
 		PublicID: "inst_" + uuid.NewString(), CreateKey: key, Name: name,
+		Environment: maps.Clone(c.environment),
 	})
 	if err != nil {
 		return types.Instance{}, err
@@ -108,7 +131,34 @@ func (c *instanceComponentImpl) Get(ctx context.Context, id string) (types.Insta
 	if c.workerClients == nil || !workerReady(item) {
 		return item, nil
 	}
-	return c.withWorkerStatus(ctx, item)
+	item, err = c.withWorkerStatus(ctx, item)
+	if err != nil {
+		return types.Instance{}, err
+	}
+	return c.withWMPF(ctx, item), nil
+}
+
+// withWMPF exposes the MCP endpoint only while the current container boot is
+// running with a published loopback port, using its saved authentication token.
+func (c *instanceComponentImpl) withWMPF(ctx context.Context, item types.Instance) types.Instance {
+	if !c.wmpf || c.apiKey == "" || !workerReady(item) {
+		return item
+	}
+	bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	state, err := c.runtime.Inspect(bounded, container.Spec{InstanceID: item.ID})
+	if err != nil || !state.Exists || !state.Running || state.WMPFPort == 0 || state.BootID != item.Boot {
+		return item
+	}
+	token := item.Environment["MCP_TOKEN"]
+	if token == "" {
+		return item
+	}
+	item.WMPF = &types.WMPFInfo{
+		Available: true,
+		MCPURL:    "http://127.0.0.1:" + strconv.Itoa(int(state.WMPFPort)) + "/mcp?token=" + url.QueryEscape(token),
+	}
+	return item
 }
 
 func (c *instanceComponentImpl) List(ctx context.Context) ([]types.Instance, error) {

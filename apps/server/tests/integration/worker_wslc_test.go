@@ -30,7 +30,8 @@ func TestWSLCWorker(t *testing.T) {
 	key := uuid.NewString()
 	t.Chdir(t.TempDir())
 	t.Setenv("WEBRIDGE_API_KEY", "ignored-host-key")
-	require.NoError(t, os.WriteFile("config.toml", []byte("WEBRIDGE_API_KEY = '"+key+"'\n"), 0600))
+	require.NoError(t, os.WriteFile("config.toml", []byte("[worker_config]\npath = 'worker-config.toml'\n"), 0600))
+	require.NoError(t, os.WriteFile("worker-config.toml", []byte("WEBRIDGE_API_KEY = '"+key+"'\n"), 0600))
 	cfg, err := config.Load()
 	require.NoError(t, err)
 	ctx := t.Context()
@@ -48,7 +49,7 @@ func TestWSLCWorker(t *testing.T) {
 	testutil.InitDB(t, cfg.DBPath)
 	c, err := component.NewInstanceComponent(cfg)
 	require.NoError(t, err)
-	rt := container.NewWSLC(cfg.WorkerAPIKey)
+	rt := container.NewWSLC(cfg.WorkerAPIKey, cfg.WMPFEnabled, cfg.WorkerConfig.Path)
 	spec := container.Spec{InstanceID: instance.ID}
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)

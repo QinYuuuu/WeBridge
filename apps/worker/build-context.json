@@ -1,0 +1,17 @@
+{
+  "inputs": [
+    { "source": "third_party/WMPFDebugger", "target": "wmpfdebugger" },
+    { "source": "third_party/wmpf-mcp-bridge", "target": "wmpf-mcp-bridge" },
+    { "source": "apps/worker/wmpf-boot.sh", "target": "wmpf-boot.sh" }
+  ],
+  "exclude": [
+    ".git",
+    "node_modules",
+    "dist",
+    ".local",
+    "reports",
+    ".vscode",
+    ".github",
+    "screenshots"
+  ]
+}

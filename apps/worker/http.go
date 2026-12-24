@@ -25,7 +25,7 @@ type source interface {
 	observe(capture bool) (status, []byte)
 }
 
-func routes(apiKey string, client source) http.Handler {
+func routes(cfg workerConfig, client source) http.Handler {
 	var capturing atomic.Bool
 	mux := http.NewServeMux()
 	mux.Handle("GET /v1/wechat/control", controlHandler(startVNC))
@@ -40,6 +40,10 @@ func routes(apiKey string, client source) http.Handler {
 		state, _ := client.observe(false)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(state)
+	})
+	mux.HandleFunc("GET /v1/wmpf/status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(currentWMPFStatus(cfg.WMPFEnabled))
 	})
 	mux.HandleFunc("GET /v1/wechat/frame", func(w http.ResponseWriter, r *http.Request) {
 		if !capturing.CompareAndSwap(false, true) {
@@ -58,8 +62,8 @@ func routes(apiKey string, client source) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if r.URL.Path != "/health" && (apiKey == "" || subtle.ConstantTimeCompare(
-			[]byte(r.Header.Get("Authorization")), []byte("Bearer "+apiKey)) != 1) {
+		if r.URL.Path != "/health" && (cfg.APIKey == "" || subtle.ConstantTimeCompare(
+			[]byte(r.Header.Get("Authorization")), []byte("Bearer "+cfg.APIKey)) != 1) {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "UNAUTHORIZED", http.StatusUnauthorized)
 			return

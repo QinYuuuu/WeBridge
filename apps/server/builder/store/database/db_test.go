@@ -26,6 +26,7 @@ func TestAutoIncrementIDsAndReopen(t *testing.T) {
 	for j, name := range []string{"alpha", "beta"} {
 		i, err := instances.Create(ctx, &database.Instance{
 			PublicID: "inst_" + name, Name: name, CreateKey: name,
+			Environment: map[string]string{"MCP_TOKEN": name + "-token", "EXAMPLE": "a=b 空格"},
 		})
 		require.NoError(t, err)
 		require.Equal(t, int64(j+1), i.ID)
@@ -45,6 +46,12 @@ func TestAutoIncrementIDsAndReopen(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "inst_beta", op.Instance.PublicID)
 	require.Equal(t, "op_beta", op.Instance.Pending)
+	require.Equal(t, map[string]string{"MCP_TOKEN": "beta-token", "EXAMPLE": "a=b 空格"}, op.Instance.Environment)
+	replayed, err := database.NewInstanceStoreWithDB(db).Create(ctx, &database.Instance{
+		PublicID: "ignored", Name: "beta", CreateKey: "beta", Environment: map[string]string{"MCP_TOKEN": "changed"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, op.Instance.Environment, replayed.Environment)
 	applied, err := migrations.NewMigrator(db.BunDB).AppliedMigrations(ctx)
 	require.NoError(t, err)
 	require.Len(t, applied, len(migrations.Migrations.Sorted()))
@@ -74,4 +81,34 @@ func TestMigrationRollbackAndReapply(t *testing.T) {
 	checkSchema(2)
 	_, err = db.Core.NewInsert().Model(&database.Operation{PublicID: "op1", InstanceID: 42}).Exec(ctx)
 	require.ErrorContains(t, err, "FOREIGN KEY constraint failed")
+}
+
+func TestEnvironmentMigrationPreservesExistingInstances(t *testing.T) {
+	ctx := t.Context()
+	config := database.DBConfig{DSN: filepath.Join(t.TempDir(), "legacy.db")}
+	db, err := database.NewDB(ctx, config)
+	require.NoError(t, err)
+	migrator := migrations.NewMigrator(db.BunDB)
+	applied, err := migrator.AppliedMigrations(ctx)
+	require.NoError(t, err)
+	// Recreate the schema and migration history from before environment storage.
+	for _, migration := range applied {
+		if migration.Name == "20261224000000" {
+			_, err := db.Core.ExecContext(ctx, "ALTER TABLE instances DROP COLUMN environment")
+			require.NoError(t, err)
+			require.NoError(t, migrator.MarkUnapplied(ctx, &migration))
+		}
+	}
+	_, err = db.Core.ExecContext(ctx, `INSERT INTO instances (public_id, name, create_key, created_at, updated_at)
+		VALUES ('legacy', 'original', 'legacy-create', 'before', 'before')`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+	db, err = database.NewDB(ctx, config)
+	require.NoError(t, err)
+	defer db.Close()
+	i, err := database.NewInstanceStoreWithDB(db).FindByPublicID(ctx, "legacy")
+	require.NoError(t, err)
+	require.Equal(t, "original", i.Name)
+	require.Equal(t, "STOPPED", i.State)
+	require.Nil(t, i.Environment)
 }

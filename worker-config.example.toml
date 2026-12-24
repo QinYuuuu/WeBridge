@@ -1,0 +1,11 @@
+# Copy to worker-config.toml and set a private random key.
+# Empty disables Worker HTTP access. The platform reads this same key.
+WEBRIDGE_API_KEY = ""
+
+# Required for WMPF; use a separate private random token. New instances save
+# this token in their startup environment; existing instances keep theirs.
+MCP_TOKEN = ""
+
+# Requires the WSLC runtime and a non-empty key. Recreate containers after
+# changing this switch, since their capabilities and ports are set at creation.
+wmpf_enabled = false
