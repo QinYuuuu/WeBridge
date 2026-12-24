@@ -1,9 +1,8 @@
 # Build the Linux x64 WMPF debugger (single executable, embeds Frida and the
-# per-version hook configs). Node 24 matches the upstream release workflow.
+# per-version hook configs). The Node 24 image already includes Yarn Classic.
 FROM public.ecr.aws/docker/library/node:24-bookworm-slim AS wmpfdebugger
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git \
-    && rm -rf /var/lib/apt/lists/* \
-    && npm install -g yarn@1.22.22
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY wmpfdebugger/package.json wmpfdebugger/yarn.lock ./
 RUN yarn install --frozen-lockfile --network-timeout 600000
