@@ -30,7 +30,7 @@ func TestNewInstanceComponent(t *testing.T) {
 			closeDB := testutil.InitDB(t, path)
 			c, err := component.NewInstanceComponent(&config.Config{Runtime: mode})
 			require.NoError(t, err)
-			item, err := c.Create(t.Context(), "key", "test")
+			item, err := c.Create(t.Context(), "key", "test", true)
 			require.NoError(t, err)
 			require.NoError(t, c.Close())
 
@@ -38,6 +38,8 @@ func TestNewInstanceComponent(t *testing.T) {
 			saved, err := database.NewInstanceStore().FindByPublicID(t.Context(), item.ID)
 			require.NoError(t, err)
 			require.Equal(t, item.Name, saved.Name)
+			require.Equal(t, "true", saved.Environment["WMPF_DEBUG_MAIN"])
+			require.True(t, item.WMPFDebugMain)
 
 			closeDB()
 			testutil.InitDB(t, path)
@@ -79,9 +81,9 @@ func TestConcurrentSubmissionAndRecovery(t *testing.T) {
 	runtime := mockcontainer.NewMockRuntime(t)
 	testutil.InitDB(t, ":memory:")
 	c := component.NewInstanceComponentWithRuntime(runtime, "")
-	a, err := c.Create(ctx, "key", "alpha")
+	a, err := c.Create(ctx, "key", "alpha", false)
 	require.NoError(t, err)
-	b, err := c.Create(ctx, "key2", "beta")
+	b, err := c.Create(ctx, "key2", "beta", false)
 	require.NoError(t, err)
 	require.NotEqual(t, a.ID, b.ID)
 	const n = 16
@@ -114,7 +116,7 @@ func TestDeleteRecoveryAndReplay(t *testing.T) {
 	runtime := mockcontainer.NewMockRuntime(t)
 	testutil.InitDB(t, ":memory:")
 	c := component.NewInstanceComponentWithRuntime(runtime, "")
-	item, err := c.Create(ctx, "create", "alpha")
+	item, err := c.Create(ctx, "create", "alpha", false)
 	require.NoError(t, err)
 	op, err := c.Submit(ctx, item.ID, "delete", "key")
 	require.NoError(t, err)
@@ -145,7 +147,7 @@ func TestDeleteRecoveryAndReplay(t *testing.T) {
 		_, err := c.Submit(ctx, item.ID, kind, "new-key")
 		require.ErrorIs(t, err, types.ErrNotFound)
 	}
-	_, err = c.Create(ctx, "create", "alpha")
+	_, err = c.Create(ctx, "create", "alpha", false)
 	require.ErrorIs(t, err, types.ErrConflict)
 }
 
@@ -154,7 +156,7 @@ func TestFailedDeleteCanBeRetried(t *testing.T) {
 	runtime := mockcontainer.NewMockRuntime(t)
 	testutil.InitDB(t, ":memory:")
 	c := component.NewInstanceComponentWithRuntime(runtime, "")
-	item, err := c.Create(ctx, "create", "alpha")
+	item, err := c.Create(ctx, "create", "alpha", false)
 	require.NoError(t, err)
 	op, err := c.Submit(ctx, item.ID, "delete", "first")
 	require.NoError(t, err)

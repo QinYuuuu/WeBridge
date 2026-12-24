@@ -25,7 +25,16 @@ func TestInstanceConsole(t *testing.T) {
 	runtime := mockcontainer.NewMockRuntime(t)
 	// Desktop stops before deleting. Mobile deletes a running instance.
 	var running atomic.Bool
-	runtime.EXPECT().Start(mock.Anything, mock.Anything).Run(func(context.Context, container.Spec) { running.Store(true) }).Return(nil).Twice()
+	var starts int
+	runtime.EXPECT().Start(mock.Anything, mock.Anything).Run(func(_ context.Context, spec container.Spec) {
+		want := "false"
+		if starts == 0 {
+			want = "true"
+		}
+		require.Equal(t, want, spec.Environment["WMPF_DEBUG_MAIN"])
+		starts++
+		running.Store(true)
+	}).Return(nil).Twice()
 	runtime.EXPECT().Stop(mock.Anything, mock.Anything).Run(func(context.Context, container.Spec) { running.Store(false) }).Return(nil).Once()
 	runtime.EXPECT().Remove(mock.Anything, mock.Anything).Run(func(context.Context, container.Spec) { running.Store(false) }).Return(nil).Twice()
 	runtime.EXPECT().Inspect(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, s container.Spec) (container.State, error) {

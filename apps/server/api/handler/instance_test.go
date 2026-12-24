@@ -64,19 +64,23 @@ func TestInstanceHandlerGet(t *testing.T) {
 }
 
 func TestInstanceHandlerCreate(t *testing.T) {
-	h, c := newHandler(t)
-	req := post(`{"name":"A"}`)
-	item := types.Instance{ID: "inst_1", Name: "A", State: "STOPPED"}
-	c.EXPECT().Create(req.Context(), key, "A").Return(item, nil).Once()
-
-	w := httptest.NewRecorder()
-	h.Create(w, req)
-	checkResponse(t, w, http.StatusCreated, item)
+	for _, tc := range []struct {
+		body      string
+		debugMain bool
+	}{{`{"name":"A"}`, false}, {`{"name":"A","wmpf_debug_main":false}`, false}, {`{"name":"A","wmpf_debug_main":true}`, true}} {
+		h, c := newHandler(t)
+		req := post(tc.body)
+		item := types.Instance{ID: "inst_1", Name: "A", State: "STOPPED", WMPFDebugMain: tc.debugMain}
+		c.EXPECT().Create(req.Context(), key, "A", tc.debugMain).Return(item, nil).Once()
+		w := httptest.NewRecorder()
+		h.Create(w, req)
+		checkResponse(t, w, http.StatusCreated, item)
+	}
 }
 
 func TestInstanceHandlerInvalidRequest(t *testing.T) {
 	h, _ := newHandler(t)
-	for _, body := range []string{"null", "{}{}", "[]", `{"image":"other"}`, `{"profile_ref":"file"}`} {
+	for _, body := range []string{"null", "{}{}", "[]", `{"image":"other"}`, `{"profile_ref":"file"}`, `{"wmpf_debug_main":"true"}`, `{"wmpf_debug_main":1}`} {
 		w := httptest.NewRecorder()
 		h.Create(w, post(body))
 		require.Equal(t, http.StatusBadRequest, w.Code, body)

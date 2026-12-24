@@ -55,7 +55,7 @@ go run ./apps/server
 | --- | --- |
 | `POST /v1/worker-image/build` | 仅支持 WSLC。提交 `{}` 启动构建，已有构建进行时复用该任务。返回 202 和构建状态、日志 |
 | `GET /v1/worker-image/build` | 返回最近一次构建状态和最后 16 KiB 日志。启动下一次构建或重启服务时清空 |
-| `POST /v1/instances` | 提交 `{"name":"测试实例"}` 或 `{}`，返回 201 和实例信息。名称最长 64 个字符 |
+| `POST /v1/instances` | 提交 `{"name":"测试实例","wmpf_debug_main":false}` 或 `{}`，返回 201 和实例信息。名称最长 64 个字符，调试日志默认关闭，可在创建弹窗勾选开启，后续启动沿用 |
 | `GET /v1/instances` | 返回 `runtime` 和 `items` |
 | `GET /v1/instances/{id}` | 返回期望状态、实际状态、运行代次、最近错误和可用的微信状态 |
 | `POST /v1/instances/{id}/start`、`POST /v1/instances/{id}/stop` | 提交 `{}`，返回 202、操作记录和查询地址 `Location` |
@@ -68,7 +68,7 @@ go run ./apps/server
 
 创建、取帧和关闭预览必须带同一页面随机生成的 UUID 请求头 `X-Preview-Token`，只接受本机访问。该令牌仅隔离预览会话，能访问控制中心的程序仍可以自行创建预览并接管微信。请勿转发控制中心端口。
 
-POST 需要 `Content-Type: application/json` 和 16–200 字节的 `Idempotency-Key`。同一实例同一动作使用同一个键可查询原操作。创建时重复使用同一键但更改名称，或在已有操作执行时提交新操作，返回 409。结果不确定时先查看实例状态。
+POST 需要 `Content-Type: application/json` 和 16–200 字节的 `Idempotency-Key`。同一实例同一动作使用同一个键可查询原操作。创建时重复使用同一键但更改名称或调试日志选项，或在已有操作执行时提交新操作，返回 409。结果不确定时先查看实例状态。
 
 ## 开发
 
