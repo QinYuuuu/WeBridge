@@ -9,3 +9,12 @@ db_path = ""
 # A non-empty environment variable overrides the corresponding value here.
 WEBRIDGE_API_KEY = ""
 MCP_TOKEN = ""
+
+[network]
+# "host" keeps the default container network and loopback port mappings.
+# WSLC supports host only. Docker "internal" is reserved for a future release.
+mode = "host"
+# Optional TCP proxy for new Workers. Use an address reachable from the container.
+# Examples: http://proxy:3128 (CONNECT) or socks5://proxy:1080.
+# A non-empty WEBRIDGE_PROXY_URL environment variable overrides this setting.
+proxy = ""

@@ -10,6 +10,7 @@ import (
 
 func TestLoad(t *testing.T) {
 	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_PROXY_URL", "")
 	t.Setenv("PORT", "4567")
 	t.Setenv("WEBRIDGE_API_KEY", "  test-key  ")
 	t.Setenv("MCP_TOKEN", "  mcp-token  ")
@@ -19,12 +20,62 @@ func TestLoad(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		want = "wslc"
 	}
-	require.Equal(t, &Config{Port: 3780, Runtime: want, DBPath: ".webridge/instances-" + want + ".db", WorkerAPIKey: "test-key", MCPToken: "mcp-token"}, cfg)
+	require.Equal(t, &Config{Port: 3780, Runtime: want, DBPath: ".webridge/instances-" + want + ".db", WorkerAPIKey: "test-key", MCPToken: "mcp-token", Network: Network{Mode: "host"}}, cfg)
 
 	require.NoError(t, os.WriteFile("config.toml", []byte("port = 8080\nruntime = 'wslc'\ndb_path = 'data/test.db'\n"), 0600))
 	cfg, err = Load()
 	require.NoError(t, err)
-	require.Equal(t, &Config{Port: 8080, Runtime: "wslc", DBPath: "data/test.db", WorkerAPIKey: "test-key", MCPToken: "mcp-token"}, cfg)
+	require.Equal(t, &Config{Port: 8080, Runtime: "wslc", DBPath: "data/test.db", WorkerAPIKey: "test-key", MCPToken: "mcp-token", Network: Network{Mode: "host"}}, cfg)
+}
+
+func TestWorkerProxy(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_API_KEY", "test-key")
+	t.Setenv("MCP_TOKEN", "test-token")
+	t.Setenv("WEBRIDGE_PROXY_URL", "")
+	require.NoError(t, os.WriteFile("config.toml", []byte("WEBRIDGE_PROXY_URL = 'http://proxy.local:3128'\n"), 0600))
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, "http://proxy.local:3128", cfg.Network.Proxy)
+	const data = "WEBRIDGE_PROXY_URL = 'http://old:3128'\n[network]\nmode = 'host'\nproxy = "
+	require.NoError(t, os.WriteFile("config.toml", []byte(data+"''"), 0600))
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Empty(t, cfg.Network.Proxy)
+	require.NoError(t, os.WriteFile("config.toml", []byte(data+"'http://new:8080'"), 0600))
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, Network{Mode: "host", Proxy: "http://new:8080"}, cfg.Network)
+	t.Setenv("WEBRIDGE_PROXY_URL", " socks5://192.0.2.1:1080 ")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, "socks5://192.0.2.1:1080", cfg.Network.Proxy)
+	for _, value := range []string{"host:3128", "https://host:443", "http://:3128", "http://host:0", "http://host:65536", "http://host:3128/path", "http://secret@proxy:80", "http://host;foo:1080"} {
+		t.Setenv("WEBRIDGE_PROXY_URL", value)
+		_, err := Load()
+		require.ErrorContains(t, err, "WEBRIDGE_PROXY_URL")
+		require.NotContains(t, err.Error(), value)
+	}
+}
+
+func TestUnsupportedNetwork(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_API_KEY", "test-key")
+	t.Setenv("MCP_TOKEN", "test-token")
+	t.Setenv("WEBRIDGE_PROXY_URL", "")
+	for _, tc := range []struct{ data, message string }{
+		{"runtime='wslc'\n[network]\nmode='internal'", "WSLC only supports"},
+		{"runtime='docker'\n[network]\nmode='internal'", "not implemented"},
+		{"network.mode='bridge'", "network.mode"},
+		{"network.mode=''", "network.mode"},
+		{"network.proyx='http://proxy:3128'", "unknown network setting"},
+		{"network.proxy='http://secret@proxy:3128'", "network.proxy"},
+	} {
+		require.NoError(t, os.WriteFile("config.toml", []byte(tc.data), 0600))
+		_, err := Load()
+		require.ErrorContains(t, err, tc.message)
+		require.NotContains(t, err.Error(), "secret")
+	}
 }
 
 func TestFileCredentials(t *testing.T) {

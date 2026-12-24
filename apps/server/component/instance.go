@@ -62,6 +62,9 @@ func NewInstanceComponent(cfg *config.Config) (Instance, error) {
 		"MCP_PORT":         "43827",
 		"NODE_ENV":         "production",
 	}
+	if cfg.Network.Proxy != "" {
+		c.environment["WEBRIDGE_PROXY_URL"] = cfg.Network.Proxy
+	}
 	return c, nil
 }
 

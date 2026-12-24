@@ -163,6 +163,11 @@ func (d *docker) runArgs(spec Spec, image dockerInfo) ([]string, error) {
 		"--cap-drop", "ALL", "--cap-add", "SYS_ADMIN", "--cap-add", "SYS_CHROOT",
 		"--cap-add", "SYS_PTRACE", "--cap-add", "SETUID", "--cap-add", "SETGID",
 		"--user", "0:0", "--entrypoint", "/usr/local/bin/webridge-wmpf-boot")
+	proxy, err := spec.proxyArgs(image.Config.Labels)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, proxy...)
 	if strings.TrimSpace(spec.Environment["WEBRIDGE_API_KEY"]) != "" {
 		args = append(args, "--publish", "127.0.0.1::"+port)
 	}
