@@ -6,7 +6,7 @@
 
 ## 启动
 
-使用 [go.work](go.work) 指定的 Go 工具链和 [WSL 自带的 `wslc.exe`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container)。其他平台默认选择的 Docker 后端目前仅为占位实现。首次配置时，将 [config.example.toml](config.example.toml) 复制为 `config.toml`，在启动 Server 前设置两个独立的随机环境变量 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN`。然后在仓库根目录运行以下命令。
+使用 [go.work](go.work) 指定的 Go 工具链和 [WSL 自带的 `wslc.exe`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container)。其他平台默认选择的 Docker 后端目前仅为占位实现。首次配置时，将 [config.example.toml](config.example.toml) 复制为 `config.toml`，在文件顶层为 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN` 分别填写独立的随机值。两项均为必填项，非空的同名环境变量优先。若只想在当前 PowerShell 会话中设置凭据，可在仓库根目录运行以下命令。
 
 ```powershell
 $env:WEBRIDGE_API_KEY = [guid]::NewGuid().ToString("N")
@@ -20,7 +20,7 @@ go run ./apps/server
 
 控制中心仅监听本机回环地址，**没有登录、权限控制或用户隔离**。Worker 的 API Key 只保护容器内接口。能访问控制中心端口的程序都可以管理全部实例和重新构建本地镜像，请勿对外转发。
 
-服务启动时读取当前工作目录的 `config.toml`，文件不存在时使用默认值。可参考 [config.example.toml](config.example.toml) 在文件开头设置 `port`（默认 `3780`）、`runtime` 和 `db_path`。修改后重启服务。原有的 `PORT` 环境变量及 `-runtime`、`-db` 参数已停用。
+服务启动时读取当前工作目录的 `config.toml`，文件不存在时，凭据须通过环境变量提供，其他设置使用默认值。可参考 [config.example.toml](config.example.toml) 在文件开头设置 `port`（默认 `3780`）、`runtime` 和 `db_path`。修改后重启服务。原有的 `PORT` 环境变量及 `-runtime`、`-db` 参数已停用。
 
 - 新实例默认停止。Worker HTTP 健康检查确认私有显示可用且微信主进程运行后，实例进入 `RUNNING`。打开「详情与登录」后，页面约每 5 秒查询一次登录状态，无需开启预览。Worker 识别到微信主窗口时显示「已登录」，识别到登录窗口时显示「未登录」，无法判断时显示「未确认」。
 - **停止实例**会关闭预览和接管，执行 `wslc stop`，保留容器和微信数据。再次启动使用 `wslc start`，沿用容器创建时的镜像、环境变量和端口映射。微信是否要求重新登录由客户端决定。退出控制中心不会停止容器。
@@ -37,13 +37,13 @@ go run ./apps/server
 
 **点击小程序或网页链接没有反应时**，旧容器可能无法启动微信的网页运行时。更新并重启控制中心后，新建实例再登录验证。已有当前版本的 Worker 镜像时无需重新构建。停止再启动旧实例会保留原容器参数，也会保留微信数据。
 
-**Worker 默认包含小程序调试能力**。在 Server 环境变量中设置 `WEBRIDGE_API_KEY` 和独立的随机 `MCP_TOKEN`，重启控制中心、重新构建 Worker 镜像并新建实例。容器会同时运行 WMPFDebugger 和回环 MCP bridge，详情接口返回带 token 的 `wmpf.mcp_url`，供 Codex / Claude 连接。平台传给容器的环境变量随实例保存，后续启动沿用。旧实例需要重新创建才能补上端口、能力和 token。详见[小程序调试与 MCP](docs/wmpf-debugger.zh-CN.md)。
+**Worker 默认包含小程序调试能力**。在 `config.toml` 或 Server 环境变量中设置 `WEBRIDGE_API_KEY` 和独立的随机 `MCP_TOKEN`，重启控制中心、重新构建 Worker 镜像并新建实例。容器会同时运行 WMPFDebugger 和回环 MCP bridge，详情接口返回带 token 的 `wmpf.mcp_url`，供 Codex / Claude 连接。平台传给容器的环境变量随实例保存，后续启动沿用。旧实例需要重新创建才能补上端口、能力和 token。详见[小程序调试与 MCP](docs/wmpf-debugger.zh-CN.md)。
 
 识别到登录码只说明画面中存在对应二维码。扫码、过期、手机确认及账号身份以微信为准。旧镜像缺少 TigerVNC 时接管会失败，仍可使用原来的只读预览。更新控制中心和镜像后，请创建新实例使用新镜像。重新启动旧容器会保留原镜像。
 
 ## Worker HTTP
 
-控制中心从环境变量读取 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN`，创建实例时将它们保存到数据库，再传入容器。Worker 不再读取或挂载配置文件。容器内的 `23100` 端口映射到 `127.0.0.1` 的随机端口。修改 Server 的环境变量并重启，只影响之后创建的实例；已有实例继续沿用保存的凭据，Server 查询状态、预览和接管操作也使用该实例保存的 API key。
+控制中心从 `config.toml` 或环境变量读取 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN`，创建实例时将它们保存到数据库，再传入容器。Worker 不再读取或挂载配置文件。容器内的 `23100` 端口映射到 `127.0.0.1` 的随机端口。修改 Server 的凭据并重启，只影响之后创建的实例；已有实例继续沿用保存的凭据，Server 查询状态、预览和接管操作也使用该实例保存的 API key。
 
 [Server 客户端](apps/server/builder/worker/client.go)通过 WSLC 自动查找当前容器的回环端口。查询运行中实例的详情时，控制中心使用 `Authorization: Bearer <API_KEY>` 获取实时微信状态。成功时响应包含 `wechat`，失败时包含 `worker_error`，不改变实例启停结果。未配置密钥时跳过查询并禁用预览。实例列表不逐个请求 Worker。详见[调用示例和返回码](docs/wechat-launch.zh-CN.md#worker-http)。
 

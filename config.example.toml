@@ -2,3 +2,8 @@ port = 3780
 runtime = "wslc"
 # Leave empty to use .webridge/instances-<runtime>.db.
 db_path = ""
+
+# Both credentials are required at startup. Use two independent random values.
+# A non-empty environment variable overrides the corresponding value here.
+WEBRIDGE_API_KEY = ""
+MCP_TOKEN = ""

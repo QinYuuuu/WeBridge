@@ -6,7 +6,7 @@ Manage isolated instances and preview the WeChat window in a browser. The [Worke
 
 ## Run locally
 
-Use the Go toolchain in [go.work](go.work) and the [native WSLC CLI](https://learn.microsoft.com/en-us/windows/wsl/wsl-container) on Windows. The Docker backend selected by default on other platforms is a placeholder. Copy [config.example.toml](config.example.toml) to `config.toml`. Set separate private random `WEBRIDGE_API_KEY` and `MCP_TOKEN` environment variables before starting the server. Run these commands from the repository root in PowerShell.
+Use the Go toolchain in [go.work](go.work) and the [native WSLC CLI](https://learn.microsoft.com/en-us/windows/wsl/wsl-container) on Windows. The Docker backend selected by default on other platforms is a placeholder. Copy [config.example.toml](config.example.toml) to `config.toml`. Both `WEBRIDGE_API_KEY` and `MCP_TOKEN` are required. Set two independent random values at the top level of `config.toml`. A non-empty environment variable overrides its matching file value. To use credentials for this PowerShell session only, run the following commands from the repository root.
 
 ```powershell
 $env:WEBRIDGE_API_KEY = [guid]::NewGuid().ToString("N")
@@ -20,7 +20,7 @@ Each build needs network access. The host Go toolchain cross-compiles the Worker
 
 The service listens on loopback and has **no authentication or access control**. Anyone with access to the port can manage every instance and rebuild the local image. Keep it local.
 
-At startup the server reads `config.toml` from the working directory and uses defaults if the file is missing. Set `port` (default `3780`), `runtime` and `db_path` at the top of the file as shown in [config.example.toml](config.example.toml). Restart the server after editing. The `PORT` environment variable and the `-runtime` and `-db` flags are no longer used.
+At startup the server reads `config.toml` from the working directory and uses defaults for non-credential settings if the file is missing. Set `port` (default `3780`), `runtime` and `db_path` at the top of the file as shown in [config.example.toml](config.example.toml). Restart the server after editing. The `PORT` environment variable and the `-runtime` and `-db` flags are no longer used.
 
 Instances start in `STOPPED`. An instance becomes `RUNNING` after a successful health check. The details dialog checks login status about every five seconds even with preview off. The Worker infers `LOGGED_IN` from the main WeChat window and `LOGGED_OUT` from the sign-in window. Ambiguous cases return `UNKNOWN`.
 
@@ -32,7 +32,7 @@ Use a single server process per SQLite file. When `db_path` is empty, WSLC uses 
 
 ## Worker HTTP
 
-The control center reads `WEBRIDGE_API_KEY` and `MCP_TOKEN` from its environment and saves them with each new instance. WSLC passes the saved variables into the container; no Worker configuration file is mounted. Worker port `23100` is mapped to a random port on `127.0.0.1`. Find it with `wslc container ls`. Changing the server environment affects newly created instances after a server restart. Existing instances keep their saved credentials, which the server also uses for status, preview and control requests.
+The control center reads `WEBRIDGE_API_KEY` and `MCP_TOKEN` from `config.toml` or the environment and saves them with each new instance. WSLC passes the saved variables into the container; no Worker configuration file is mounted. Worker port `23100` is mapped to a random port on `127.0.0.1`. Find it with `wslc container ls`. Changing the server credentials affects newly created instances after a server restart. Existing instances keep their saved credentials, which the server also uses for status, preview and control requests.
 
 `GET /health` checks X11 and the WeChat process. Send `Authorization: Bearer <API_KEY>` for `GET /v1/wechat/status` (JSON) and `GET /v1/wechat/frame` (PNG). The worker composites verified WeChat windows, including pop-ups and supported WeChatAppEx windows, in stacking order. PNG previews are read-only by default. A frame may contain a sign-in code or private conversations. Keep it in memory. This key protects only the worker endpoints. The control center still has no authentication.
 
@@ -44,7 +44,7 @@ Choose **接管操作** for exclusive keyboard and pointer control of the instan
 
 If Mini Programs and web links do nothing when clicked, older containers may be unable to start WeChatAppEx. Restart the updated control center and create a new instance. You can reuse the current Worker image. Restarting an old instance preserves its original container settings and WeChat data.
 
-**Workers include mini program debugging by default.** Set `WEBRIDGE_API_KEY` and a separate private random `MCP_TOKEN` in the server environment, restart the platform, rebuild the Worker image, and create a new instance. That container also runs WMPFDebugger and a loopback MCP bridge; `GET /v1/instances/{id}` returns its token-bearing `wmpf.mcp_url` for Codex or Claude. The platform saves the supplied container environment with each instance and reuses it on later starts. Old instances need to be recreated to receive the required ports, capabilities and token. See [the WMPF guide](docs/wmpf-debugger.zh-CN.md).
+**Workers include mini program debugging by default.** Set `WEBRIDGE_API_KEY` and a separate private random `MCP_TOKEN` in `config.toml` or the server environment, restart the platform, rebuild the Worker image, and create a new instance. That container also runs WMPFDebugger and a loopback MCP bridge; `GET /v1/instances/{id}` returns its token-bearing `wmpf.mcp_url` for Codex or Claude. The platform saves the supplied container environment with each instance and reuses it on later starts. Old instances need to be recreated to receive the required ports, capabilities and token. See [the WMPF guide](docs/wmpf-debugger.zh-CN.md).
 
 Use a random per-page UUID in `X-Preview-Token` for all three preview requests. POST `{}` to `/v1/instances/{id}/previews` with an idempotency key. GET `/v1/instances/{id}/previews/{preview_id}/frame` for a non-cacheable PNG. DELETE `/v1/instances/{id}/previews/{preview_id}` to close it. For control, open a same-origin WebSocket at `/v1/instances/{id}/previews/{preview_id}/control`, send the page token as the first text message, then use binary RFB frames. The 10-minute limit includes control time. Idle previews expire after 90 seconds without requests or an active control connection. Any local client can start a preview and take control.
 
