@@ -1,0 +1,7 @@
+*
+!package.json
+!package-lock.json
+!dist/
+!rules/
+!LICENSE
+!third_party/
