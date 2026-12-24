@@ -176,6 +176,29 @@ article {
 .actions {
   justify-content: flex-end;
 }
+.header-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+#language {
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  border: 1px solid #cddbd7;
+  border-radius: 8px;
+  background: white;
+  padding: 6px 8px;
+}
+.heading > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.heading > .actions {
+  flex-wrap: wrap;
+}
 dialog {
   padding: 28px;
   color: inherit;
@@ -221,7 +244,9 @@ form .actions {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   padding: 14px;
-  font: 13px/1.55 Consolas, monospace;
+  font:
+    13px/1.55 Consolas,
+    monospace;
   color: #e0f4ef;
   background: #172f2d;
   border-radius: 8px;
@@ -231,7 +256,14 @@ form .actions {
     width: calc(100% - 32px);
   }
   .bar {
-    height: 60px;
+    min-height: 60px;
+    height: auto;
+    padding-block: 10px;
+    flex-wrap: wrap;
+  }
+  .header-tools {
+    margin-left: auto;
+    gap: 6px;
   }
   .heading {
     margin: 32px 0 22px;
@@ -253,7 +285,10 @@ form .actions {
     padding: 16px;
   }
   article {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  article .actions {
+    justify-content: flex-start;
   }
   .detail {
     grid-column: 1/-1;
