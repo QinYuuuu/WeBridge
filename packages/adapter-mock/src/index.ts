@@ -40,7 +40,7 @@ const ok = <T>(value: T): AdapterResult<T> => ({ ok: true, value })
 const unsupported = (): AdapterResult<never> => ({
   ok: false,
   effect: 'none',
-  error: new Problem(422, 'CAPABILITY_UNAVAILABLE', '模拟环境不支持此能力。').fault(),
+  error: new Problem(422, 'CAPABILITY_UNAVAILABLE', 'This capability is not supported in the mock environment.').fault(),
 })
 const processIdentity = (name: string, pid: number): ProcessIdentity => ({
   pid,
@@ -162,7 +162,7 @@ export class MockProcess implements WeChatProcessAdapter {
   }
   async read_account(ctx: CommandContext) {
     this.guard(ctx)
-    requireThat(this.account, 409, 'ACCOUNT_MISMATCH', '未观察到账号。')
+    requireThat(this.account, 409, 'ACCOUNT_MISMATCH', 'No account has been observed.')
     return ok(this.account)
   }
   async open_miniapp() {
@@ -232,7 +232,7 @@ export class MockWmpf implements WmpfAdapter {
         c.runtime_generation === candidate.runtime_generation,
       409,
       'TARGET_CHANGED',
-      '候选目标已失效。',
+      'The target candidate is no longer valid.',
     )
     return ok({
       session_id: ctx.session_id,
@@ -278,7 +278,7 @@ export class MockWmpf implements WmpfAdapter {
         ),
       409,
       'TARGET_CHANGED',
-      '执行上下文已改变。',
+      'The execution context has changed.',
     )
     requireThat(
       recipes.includes(r.recipe_id) &&
@@ -291,7 +291,7 @@ export class MockWmpf implements WmpfAdapter {
       return {
         ok: false,
         effect: 'unknown',
-        error: new Problem(409, 'UNKNOWN_EFFECT', '模拟写入后连接断开，禁止自动重试。').fault(),
+        error: new Problem(409, 'UNKNOWN_EFFECT', 'The connection was lost after the mock write. Do not retry automatically.').fault(),
       }
     return ok({
       effect: 'none',

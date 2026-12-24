@@ -63,13 +63,13 @@ export function validQuery(kind: string, q: URLSearchParams) {
     keys.every((k) => allowed.includes(k) && q.getAll(k).length === 1),
     400,
     'BAD_INPUT',
-    '查询参数不合法。',
+    'Invalid query parameters.',
   )
   if (kind === 'loginChallengeImageGet')
     requireThat(
       allowed.every((k) => /^[1-9][0-9]*$/.test(q.get(k) ?? '') && Number.isSafeInteger(Number(q.get(k)))),
       400,
       'BAD_INPUT',
-      '缺少有效代次或版本。',
+      'A valid session generation and revision are required.',
     )
 }

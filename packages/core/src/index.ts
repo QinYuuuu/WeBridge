@@ -44,12 +44,12 @@ export function requireThat(
   test: unknown,
   status = 403,
   code = 'PERMISSION_DENIED',
-  message = '无权执行此操作。',
+  message = 'Permission denied for this operation.',
 ): asserts test {
   if (!test) throw new Problem(status, code, message)
 }
 export function exists<T>(v: T | undefined | null): T {
-  requireThat(v != null, 404, 'RESOURCE_NOT_FOUND', '找不到资源。')
+  requireThat(v != null, 404, 'RESOURCE_NOT_FOUND', 'Resource not found.')
   return v
 }
 export function unwrap<T>(res: AdapterResult<T>): T {
@@ -69,7 +69,7 @@ export function generation(s: SessionSnapshot, b: JsonObject) {
     s.session_generation === b.session_generation,
     409,
     'STALE_GENERATION',
-    '会话已变更，请重新读取状态。',
+    'The session has changed. Refresh its state before retrying.',
   )
 }
 export const localUser: Identity = {

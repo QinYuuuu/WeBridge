@@ -1,3 +1,13 @@
+# Build the Worker entirely inside the image. Keep the Go version in sync with
+# apps/worker/go.mod; only the executable is copied into the runtime stage.
+FROM public.ecr.aws/docker/library/golang:1.26.12-bookworm AS worker-build
+WORKDIR /src
+ENV GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOWORK=off GOTOOLCHAIN=local
+COPY worker/go.mod worker/go.sum ./
+RUN go mod download
+COPY worker/*.go ./
+RUN go build -mod=readonly -trimpath -buildvcs=false -o /out/webridge-worker .
+
 # Build the Linux x64 WMPF debugger (single executable, embeds Frida and the
 # per-version hook configs). The Node 24 image already includes Yarn Classic.
 FROM public.ecr.aws/docker/library/node:24-bookworm-slim AS wmpfdebugger
@@ -73,11 +83,11 @@ USER worker
 WORKDIR /home/worker
 ENV DISPLAY=:99 XAUTHORITY=/home/worker/.Xauthority LANG=C.UTF-8
 
-# The host compiles the Worker; instance configuration arrives via environment variables.
+# Instance configuration arrives via environment variables.
 ENV WEBRIDGE_WORKER_PORT=23100
 LABEL webridge.worker.port=${WEBRIDGE_WORKER_PORT}
 LABEL webridge.worker.environment=1
-COPY --chmod=0755 webridge-worker /usr/local/bin/webridge-worker
+COPY --from=worker-build --chmod=0755 /out/webridge-worker /usr/local/bin/webridge-worker
 HEALTHCHECK --interval=2s --timeout=2s --retries=5 CMD curl --noproxy '*' -fsS --max-time 1 "http://127.0.0.1:$WEBRIDGE_WORKER_PORT/health" >/dev/null
 # A previous shutdown can leave the private display's PID lock behind.
 CMD ["tini", "-g", "--", "sh", "-ec", "umask 077; rm -f /tmp/.X99-lock; touch \"$XAUTHORITY\"; exec xvfb-run -f \"$XAUTHORITY\" -s '-screen 0 1280x720x24 -nolisten tcp' dbus-run-session -- /usr/local/bin/webridge-worker"]
