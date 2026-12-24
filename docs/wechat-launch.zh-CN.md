@@ -1,10 +1,12 @@
 # 微信 Worker 启动与验收
 
-[Go 控制中心](../README.zh-CN.md)使用本机 Go 工具链编译 Worker，并通过 WSLC 或 Docker [打包本地镜像](../apps/worker/Dockerfile)。容器通过 `xvfb-run` 和 `dbus-run-session` 启动 Worker，由 Worker 启动微信。微信主进程退出后 Worker 也会退出。
+[Go 控制中心](../README.zh-CN.md)准备源码构建上下文，通过 WSLC 或 Docker 在[多阶段 Dockerfile](../apps/worker/Dockerfile) 中编译 Worker、调试器和 MCP bridge，再打包本地镜像。容器通过 `xvfb-run` 和 `dbus-run-session` 启动 Worker，由 Worker 启动微信。微信主进程退出后 Worker 也会退出。
 
 ## 准备本地运行环境
 
-安装 [go.work](../go.work) 指定的 Go 工具链以及 WSLC 或本机 Docker Engine / Docker Desktop（Linux 容器模式，需安装 Docker CLI 和 Buildx）。镜像构建从 Amazon ECR Public 获取 `public.ecr.aws/docker/library/debian:bookworm-slim`，Go 按本机模块代理配置下载缺少的依赖。无需提前构建或导入微信镜像。
+安装 WSLC 或本机 Docker Engine / Docker Desktop（Linux 容器模式，需安装 Docker CLI 和 Buildx）。如果使用 `go run` 启动或自行编译 Server，还需要安装 [go.work](../go.work) 指定的 Go 工具链；已有编译好的 Server 程序时，构建 Worker 镜像不依赖宿主机 Go。两种方式都需从仓库根目录启动，并保留 `apps/worker/`、`third_party/` 中的构建源码。
+
+镜像构建从 Amazon ECR Public 获取 Go、Node 和 Debian 基础镜像。Worker 在 `golang:1.26.12-bookworm` 阶段下载模块并编译，最终镜像只复制 Worker 可执行文件，不包含 Go 工具链。宿主机 Go 模块缓存和 `go env -w` 设置不会自动传入构建阶段，需保证容器构建环境能访问 Go 模块代理、npm/Yarn 包源、Debian 软件源和微信下载地址。无需提前构建或导入微信镜像。
 
 每次 WSLC 构建使用 `wslc build --no-cache`，需要访问 Debian 软件源和微信官网。[Dockerfile](../apps/worker/Dockerfile) 从官方地址下载并安装当前的 Linux x86_64 微信安装包，不固定 SHA-256、微信版本或 WMPF 版本。上游更新安装包后，重新构建会安装新版；小程序调试仍需匹配的调试器配置，详见[版本绑定](wmpf-debugger.zh-CN.md#版本绑定)。
 
@@ -26,7 +28,7 @@ $env:MCP_TOKEN = [guid]::NewGuid().ToString("N")
 go run ./apps/server
 ```
 
-打开控制台的 **构建 Worker 镜像**，点击 **开始构建**。Server 交叉编译 Linux amd64 Worker，再由选定的容器后端从 Debian 构建 `webridge/wechat:local`。Dockerfile 将 `WEBRIDGE_WORKER_PORT` 固定为 `23100`，供 Worker 和健康检查使用。配置密钥后，Server 根据镜像标签 `webridge.worker.port` 将容器端口映射到本机随机端口。新容器要求 `webridge.worker.environment=1` 标签，以确认镜像支持从环境变量读取凭据；旧镜像需要重新构建。构建最长运行一小时，关闭页面不影响构建，退出控制中心会中止构建。
+打开控制台的 **构建 Worker 镜像**，点击 **开始构建**。Server 将 Worker 与第三方源码放入临时构建上下文，再由选定的容器后端完成编译并构建 `webridge/wechat:local`；Go 编译输出与其他阶段一起显示在构建日志中。Dockerfile 将 `WEBRIDGE_WORKER_PORT` 固定为 `23100`，供 Worker 和健康检查使用。配置密钥后，Server 根据镜像标签 `webridge.worker.port` 将容器端口映射到本机随机端口。新容器要求 `webridge.worker.environment=1` 标签，以确认镜像支持从环境变量读取凭据；旧镜像需要重新构建。构建最长运行一小时，关闭页面不影响构建，退出控制中心会中止构建。
 
 从控制台启动实例。日常使用直接打开浏览器预览即可。若需单独测试 Worker，用 `wslc container ls` 或 `docker container ls` 查看端口映射，将示例端口换成本机端口，在 PowerShell 7 的提示中输入该实例创建时使用的 API key。
 

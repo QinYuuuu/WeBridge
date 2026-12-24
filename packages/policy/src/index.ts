@@ -44,7 +44,7 @@ export class MockGrant implements PolicyVerifier {
     const denied: PolicyDecision = {
       allowed: false,
       code: 'PERMISSION_DENIED',
-      reason: '操作超出了模拟任务的授权范围。',
+      reason: 'The operation is outside the authorized scope of the mock task.',
     }
     if (
       this.principal.tenant_id !== p.tenant_id ||
@@ -61,7 +61,7 @@ export class MockGrant implements PolicyVerifier {
     )
       return denied
     if (Date.parse(now) < this.start || Date.parse(now) >= this.expires || this.remaining <= 0)
-      return { allowed: false, code: 'GRANT_EXPIRED', reason: '授权已过期或预算已用完。' }
+      return { allowed: false, code: 'GRANT_EXPIRED', reason: 'The grant has expired or its budget is exhausted.' }
     let capability_scope: CapabilityName[] = ['miniapp.bind']
     if (a.action_name === 'actionSubmit') {
       if (

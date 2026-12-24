@@ -18,7 +18,7 @@ import (
 func BuildWorkerImage(ctx context.Context, output io.Writer) error {
 	const dockerfile = "apps/worker/Dockerfile"
 	if _, err := os.Stat(dockerfile); err != nil {
-		return fmt.Errorf("请在仓库根目录启动控制中心: %w", err)
+		return fmt.Errorf("start the control center from the repository root: %w", err)
 	}
 	dir, err := os.MkdirTemp("", "webridge-worker-*")
 	if err != nil {
@@ -26,19 +26,8 @@ func BuildWorkerImage(ctx context.Context, output io.Writer) error {
 	}
 	defer os.RemoveAll(dir)
 
-	build := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-trimpath",
-		"-buildvcs=false", "-o", filepath.Join(dir, "webridge-worker"), ".")
-	build.Dir = "apps/worker"
-	build.Env = append(build.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0",
-		"GOWORK=off", "GOTOOLCHAIN=local")
-	build.Stdout, build.Stderr = output, output
-	build.WaitDelay = 3 * time.Second
-	if err := build.Run(); err != nil {
-		return fmt.Errorf("Worker 编译失败，请检查本机 Go 工具链和模块依赖: %w", err)
-	}
-
 	if err := stageBuildContext("apps/worker/build-context.json", dir); err != nil {
-		return fmt.Errorf("准备 Worker 镜像构建文件失败: %w", err)
+		return fmt.Errorf("prepare Worker image build context: %w", err)
 	}
 
 	pack := exec.CommandContext(ctx, "wslc.exe", "build", "--no-cache", "--progress", "plain",
@@ -52,7 +41,7 @@ func BuildWorkerImage(ctx context.Context, output io.Writer) error {
 func BuildDockerWorkerImage(ctx context.Context, output io.Writer) error {
 	const dockerfile = "apps/worker/Dockerfile"
 	if _, err := os.Stat(dockerfile); err != nil {
-		return fmt.Errorf("请在仓库根目录启动控制中心: %w", err)
+		return fmt.Errorf("start the control center from the repository root: %w", err)
 	}
 	dir, err := os.MkdirTemp("", "webridge-worker-*")
 	if err != nil {
@@ -60,19 +49,8 @@ func BuildDockerWorkerImage(ctx context.Context, output io.Writer) error {
 	}
 	defer os.RemoveAll(dir)
 
-	build := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-trimpath",
-		"-buildvcs=false", "-o", filepath.Join(dir, "webridge-worker"), ".")
-	build.Dir = "apps/worker"
-	build.Env = append(build.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0",
-		"GOWORK=off", "GOTOOLCHAIN=local")
-	build.Stdout, build.Stderr = output, output
-	build.WaitDelay = 3 * time.Second
-	if err := build.Run(); err != nil {
-		return fmt.Errorf("Worker 编译失败，请检查本机 Go 工具链和模块依赖: %w", err)
-	}
-
 	if err := stageBuildContext("apps/worker/build-context.json", dir); err != nil {
-		return fmt.Errorf("准备 Worker 镜像构建文件失败: %w", err)
+		return fmt.Errorf("prepare Worker image build context: %w", err)
 	}
 
 	pack := exec.CommandContext(ctx, "docker", "build", "--no-cache", "--progress", "plain",

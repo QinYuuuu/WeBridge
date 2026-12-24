@@ -18,7 +18,7 @@ go run ./apps/server
 
 打开[实例管理页](http://127.0.0.1:3780)，点击 **构建 Worker 镜像**，再点击 **开始构建**。可以关闭弹窗，稍后点击 **查看构建进度** 查看日志。已有带端口标签的 `webridge/wechat:local` 镜像时可直接启动实例。
 
-每次构建都需要联网，无需预先制作微信镜像。Server 用本机 Go 工具链交叉编译 Linux amd64 Worker，按需下载 Go 模块。选定的容器后端从 Debian Bookworm slim 开始，禁用构建缓存，安装系统依赖和微信，再加入 Worker，生成一个 `webridge/wechat:local` 镜像。详见[构建环境要求](docs/wechat-launch.zh-CN.md#准备本地运行环境)。
+每次构建都需要联网，无需预先制作微信镜像。Server 准备源码构建上下文，调用选定的容器后端；Dockerfile 在 Go 1.26.12 构建阶段下载模块并编译 Linux amd64 Worker，在 Node 构建阶段编译调试器和 MCP bridge。最终镜像基于 Debian Bookworm slim，安装系统依赖和微信，再复制构建产物，生成 `webridge/wechat:local`。构建禁用缓存，最终镜像不包含 Go 工具链。构建 Worker 镜像不需要本机 Go；使用上面的 `go run` 启动 Server 仍需要本机 Go。使用已编译的 Server 程序时，也需从保留构建源码的仓库根目录启动。详见[构建环境要求](docs/wechat-launch.zh-CN.md#准备本地运行环境)。
 
 **一个 Agent 操作多个实例**。本机客户端直接连接 `http://127.0.0.1:3780/mcp`，无需配置平台密钥。用 `list_instances` 获取实例 ID，在 bridge 工具的原参数中增加 `instance_id` 即可调用。平台动态发现全部 Worker 工具，保留原名、参数定义和返回内容，并自动建立和释放 MCP 会话。详见[平台 MCP](docs/wmpf-debugger.zh-CN.md#平台-mcp)。
 

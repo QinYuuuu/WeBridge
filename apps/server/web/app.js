@@ -95,7 +95,7 @@ function row(item) {
 const buildDialog = byId('build-dialog')
 const buildStart = byId('build-start')
 const buildLabels = {
-  IDLE: '请确认本机已安装 Go 和 WSLC。',
+  IDLE: '请确认本机已安装 WSLC。',
   RUNNING: '正在构建，关闭窗口后会继续运行。',
   SUCCEEDED: '构建成功，可以启动实例了。',
   FAILED: '构建失败，请检查下方日志后重试。',
@@ -150,8 +150,8 @@ async function refresh(force = false) {
     if (current !== revision) return
     const { items, runtime } = data
     buildLabels.IDLE = runtime === 'docker'
-      ? '请确认本机已安装 Go、Docker 和 Buildx，并启动 Docker 的 Linux 容器服务。'
-      : '请确认本机已安装 Go 和 WSLC。'
+      ? '请确认本机已安装 Docker 和 Buildx，并启动 Docker 的 Linux 容器服务。'
+      : '请确认本机已安装 WSLC。'
     if ((runtime === 'wslc' || runtime === 'docker') && byId('build').hidden) {
       byId('build').hidden = false
       updateBuild()
