@@ -390,23 +390,6 @@ dd {
 .guide li {
   margin-bottom: 8px;
 }
-#account-check {
-  background: #ebf6f2;
-  color: var(--teal);
-  font-size: 14px;
-  border-radius: 8px;
-  padding: 12px;
-  margin-bottom: 14px;
-}
-#account-check p {
-  font-size: 12px;
-  margin-top: 4px;
-}
-#checked-account {
-  width: auto;
-  margin: 0 4px 0 0;
-  accent-color: var(--teal);
-}
 #detail-error {
   overflow-wrap: anywhere;
 }

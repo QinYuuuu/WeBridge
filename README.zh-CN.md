@@ -2,6 +2,8 @@
 
 [English](README.md) | **简体中文**
 
+WeBridge 自有代码采用 [MIT 许可证](LICENSE)。第三方代码和随附资源继续遵循各自的许可证，包括 [third_party/](third_party/README.md) 中的项目、bridge 内附的 [GPL-2.0-only 规则](third_party/wmpf-mcp-bridge/third_party/WMPFDebugger-MCP/NOTICE.md)及 [noVNC](apps/server/web/vendor/novnc-LICENSE.txt)。MIT 许可证不授予对 Worker 镜像构建时安装的微信客户端的任何权利。
+
 用浏览器管理实例，用手机微信扫码登录，按需接管实例的虚拟桌面。[Worker 镜像](apps/worker/Dockerfile)包含 Linux 微信和运行依赖。每个容器以普通用户在私有 Xvfb 显示中运行微信。
 
 ## 启动
@@ -19,6 +21,19 @@ go run ./apps/server
 每次构建都需要联网，无需预先制作微信镜像。Server 用本机 Go 工具链交叉编译 Linux amd64 Worker，按需下载 Go 模块。WSLC 从 Debian Bookworm slim 开始，禁用构建缓存，安装系统依赖和微信，再加入 Worker，生成一个 `webridge/wechat:local` 镜像。详见[构建环境要求](docs/wechat-launch.zh-CN.md#准备本地运行环境)。
 
 **一个 Agent 操作多个实例**。本机客户端直接连接 `http://127.0.0.1:3780/mcp`，无需配置平台密钥。用 `list_instances` 获取实例 ID，在 bridge 工具的原参数中增加 `instance_id` 即可调用。平台动态发现全部 Worker 工具，保留原名、参数定义和返回内容，并自动建立和释放 MCP 会话。详见[平台 MCP](docs/wmpf-debugger.zh-CN.md#平台-mcp)。
+
+支持 `mcpServers` 格式的客户端，可将以下内容添加到 MCP 配置文件（如 `.mcp.json`）：
+
+```json
+{
+  "mcpServers": {
+    "wmpf-mcp": {
+      "type": "http",
+      "url": "http://127.0.0.1:3780/mcp"
+    }
+  }
+}
+```
 
 控制中心仅监听本机回环地址，**管理页面、REST 接口和平台 MCP 均无用户鉴权**。能访问控制中心端口的程序都可以管理全部实例和重新构建本地镜像，请勿对外转发。
 

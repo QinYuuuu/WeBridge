@@ -2,6 +2,8 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
+WeBridge's own code is licensed under the [MIT License](LICENSE). Third-party code and bundled assets retain their respective licenses, including the projects in [third_party/](third_party/README.md), the bridge's [GPL-2.0-only rules](third_party/wmpf-mcp-bridge/third_party/WMPFDebugger-MCP/NOTICE.md), and [noVNC](apps/server/web/vendor/novnc-LICENSE.txt). The MIT License does not grant rights to the WeChat client installed during Worker image builds.
+
 Manage isolated instances and preview the WeChat window in a browser. The [Worker image](apps/worker/Dockerfile) includes WeChat for Linux and its dependencies. Each container starts WeChat as a non-root user on a private Xvfb display.
 
 ## Run locally
@@ -19,6 +21,19 @@ Open the [console](http://127.0.0.1:3780), choose **构建 Worker 镜像**, then
 Each build needs network access. The host Go toolchain cross-compiles the Worker for Linux amd64 and downloads missing modules as needed. WSLC builds a single `webridge/wechat:local` image from Debian Bookworm slim with the build cache disabled. It installs system dependencies and WeChat, then adds the Worker binary. No prebuilt WeChat image is required. See the [build requirements](docs/wechat-launch.zh-CN.md#准备本地运行环境).
 
 To use multiple instances from one Agent, configure `http://127.0.0.1:3780/mcp`. No platform token is required. Use `list_instances`, then add `instance_id` to any bridge tool's original arguments. The platform discovers all tools from running Workers, preserves their names, parameter schemas and results, and opens and closes the selected Worker's MCP session for each call. See [Platform MCP](docs/wmpf-debugger.zh-CN.md#平台-mcp).
+
+For clients that support the `mcpServers` format, add the following to your MCP configuration (for example, `.mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "wmpf-mcp": {
+      "type": "http",
+      "url": "http://127.0.0.1:3780/mcp"
+    }
+  }
+}
+```
 
 The service listens on loopback. The management UI, REST API and platform MCP endpoint have **no user authentication**. Anyone with access to the port can manage every instance and rebuild the local image. Keep it local.
 

@@ -101,7 +101,6 @@ try {
       const image = page.locator('#image img')
       assert(await image.evaluate((img: HTMLImageElement) => img.naturalWidth > 0 && img.naturalHeight > 0))
       assert(await page.locator('#details').evaluate((el) => el.scrollWidth <= el.clientWidth))
-      assert(await page.locator('#account-check').isHidden())
       // Simulate one unavailable window between two real frames. Never read the QR content.
       await page.route(
         '**/previews/*/frame',
