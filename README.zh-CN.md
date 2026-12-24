@@ -6,6 +6,30 @@ WeBridge 自有代码采用 [MIT 许可证](LICENSE)。第三方代码和随附�
 
 用浏览器管理实例，用手机微信扫码登录，按需接管实例的虚拟桌面。[Worker 镜像](apps/worker/Dockerfile)包含 Linux 微信和运行依赖。每个容器以普通用户在私有 Xvfb 显示中运行微信。
 
+## 功能截图
+
+以下截图来自本机实际运行的 WSLC 控制中心，展示实例管理、创建选项、镜像构建入口，以及 Linux 微信的实时预览和桌面接管。头像、姓名和实例名称已替换为占位内容。
+
+**实例管理** — 集中查看实例状态，按需启动、停止或进入详情。
+
+![实例管理：两个实际运行中的 WSLC 实例](docs/screenshots/instances_zh-CN.PNG)
+
+**创建实例** — 设置实例名称，并按需开启小程序调试日志。
+
+![创建实例：实例名称输入框和调试日志选项](docs/screenshots/create-instance_zh-CN.PNG)
+
+**构建 Worker 镜像** — 在浏览器中发起构建，构建期间可查看进度和日志；截图为尚未开始构建的状态。
+
+![Worker 镜像构建：WSLC 环境中的构建入口](docs/screenshots/worker-image-build_zh-CN.PNG)
+
+**详情与登录** — 查看微信进程、窗口与登录状态，实时预览实例中的微信登录窗口。
+
+![实例详情：实际微信登录窗口的只读预览和运行状态](docs/screenshots/instance-details_zh-CN.PNG)
+
+**桌面接管** — 在浏览器中接管实例的完整虚拟桌面，支持鼠标、键盘和全屏操作。
+
+![桌面接管：实际微信虚拟桌面以及退出接管、全屏按钮](docs/screenshots/desktop-control_zh-CN.PNG)
+
 ## 启动
 
 使用 [go.work](go.work) 指定的 Go 工具链和 [WSL 自带的 `wslc.exe`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container)。也可使用本机 Docker Engine / Docker Desktop（Linux 容器模式，需安装 Docker CLI 和 Buildx），在 `config.toml` 顶层设置 `runtime = "docker"`。Windows 默认使用 WSLC，其他平台默认使用 Docker。首次配置时，将 [config.example.toml](config.example.toml) 复制为 `config.toml`，在文件顶层为 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN` 分别填写独立的随机值。两项均为必填项，非空的同名环境变量优先。若只想在当前 PowerShell 会话中设置凭据，可在仓库根目录运行以下命令。
