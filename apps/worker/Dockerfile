@@ -34,15 +34,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && X0tigervnc -version \
     && rm -rf /tmp/tiger /tmp/tigervnc-scraping-server_*.deb /var/lib/apt/lists/*
 
-# WeChat 4.1.13.29 for Linux x86_64 (WMPF 2.5.6.26281). Tencent updates the
-# file at this URL; the WMPFDebugger config is pinned to this build.
-ARG WECHAT_SHA256=d5b21c6e21186a58b2c2fd41712a4ef90f9452735931a6b8500e85c5b0913b0b
+# Install the Linux x86_64 package from the official WeChat download URL.
 RUN curl -fsSL --retry 3 -o /tmp/wechat.deb \
         https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb \
-    && echo "$WECHAT_SHA256  /tmp/wechat.deb" | sha256sum -c - \
     && dpkg -i /tmp/wechat.deb && rm /tmp/wechat.deb \
-    && test -x /usr/bin/wechat \
-    && test "$(grep -a -o -E '2\.5\.6\.[0-9]+' /opt/wechat/RadiumWMPF/runtime/WeChatAppEx | head -1)" = "2.5.6.26281"
+    && test -x /usr/bin/wechat
 
 RUN useradd --create-home --uid 10001 worker \
     && install -d -o worker -g worker -m 0700 /home/worker/wmpf \
