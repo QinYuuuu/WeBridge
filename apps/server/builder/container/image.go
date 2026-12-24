@@ -48,6 +48,40 @@ func BuildWorkerImage(ctx context.Context, output io.Writer) error {
 	return pack.Run()
 }
 
+// BuildDockerWorkerImage loads the Linux amd64 image into the selected daemon.
+func BuildDockerWorkerImage(ctx context.Context, output io.Writer) error {
+	const dockerfile = "apps/worker/Dockerfile"
+	if _, err := os.Stat(dockerfile); err != nil {
+		return fmt.Errorf("请在仓库根目录启动控制中心: %w", err)
+	}
+	dir, err := os.MkdirTemp("", "webridge-worker-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+
+	build := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-trimpath",
+		"-buildvcs=false", "-o", filepath.Join(dir, "webridge-worker"), ".")
+	build.Dir = "apps/worker"
+	build.Env = append(build.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0",
+		"GOWORK=off", "GOTOOLCHAIN=local")
+	build.Stdout, build.Stderr = output, output
+	build.WaitDelay = 3 * time.Second
+	if err := build.Run(); err != nil {
+		return fmt.Errorf("Worker 编译失败，请检查本机 Go 工具链和模块依赖: %w", err)
+	}
+
+	if err := stageBuildContext("apps/worker/build-context.json", dir); err != nil {
+		return fmt.Errorf("准备 Worker 镜像构建文件失败: %w", err)
+	}
+
+	pack := exec.CommandContext(ctx, "docker", "build", "--no-cache", "--progress", "plain",
+		"--platform", "linux/amd64", "--load", "-f", dockerfile, "-t", workerImage, dir)
+	pack.Stdout, pack.Stderr = output, output
+	pack.WaitDelay = 3 * time.Second
+	return pack.Run()
+}
+
 // stageBuildContext copies only declared inputs. Source paths are relative to
 // the repository root; targets are relative to the temporary build directory.
 func stageBuildContext(manifest, dir string) error {

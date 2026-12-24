@@ -17,7 +17,7 @@ import (
 func TestWorkerImageBuild(t *testing.T) {
 	c := mockcomponent.NewMockInstance(t)
 	build := mockcomponent.NewMockImageBuild(t)
-	h := handler.NewInstanceHandlerWithComponents(c, build, "wslc")
+	h := handler.NewTestInstanceHandler(c, build, "wslc")
 	api := router.NewWithHandler(h)
 	build.EXPECT().Close().Once()
 	c.EXPECT().Close().Return(nil).Once()
@@ -45,6 +45,6 @@ func TestWorkerImageBuild(t *testing.T) {
 	build.EXPECT().Status().Return(component.BuildStatus{State: "FAILED", Log: "build failed"}).Once()
 	checkResponse(t, call("GET", "", local), 200, map[string]any{"state": "FAILED", "log": "build failed"})
 
-	api = router.NewWithHandler(handler.NewInstanceHandlerWithComponents(c, build, "docker"))
+	api = router.NewWithHandler(handler.NewTestInstanceHandler(c, build, "unsupported"))
 	require.Equal(t, http.StatusNotFound, call("POST", "{}", local).Code)
 }

@@ -116,7 +116,7 @@ Go 服务统一放在 [apps/server](../apps/server/)。依赖方向为 `api/rout
 
 [服务入口](../apps/server/main.go) 调用 `database.InitDB` 初始化共享数据库，再把 `config.Config` 传给 [`router.New`](../apps/server/api/router/api.go)。路由创建 [`InstanceHandler`](../apps/server/api/handler/instance.go)，由它调用 [`component.NewInstanceComponent`](../apps/server/component/instance.go)。组件通过两个 Store 访问共享数据库，并选择容器后端。服务退出时，入口等待后台任务结束，调用路由的 `Close` 释放组件资源，最后关闭数据库。
 
-Windows 默认通过原生 `wslc.exe` 执行 [`container.Runtime`](../apps/server/builder/container/interface.go) 的三个操作。其他平台默认选择 Docker 占位实现，三个操作均返回 `errors.ErrUnsupported`。测试使用 [Mockery 配置](../.mockery.yaml) 生成的替身。
+Windows 默认通过原生 `wslc.exe` 执行 [`container.Runtime`](../apps/server/builder/container/interface.go) 的 `Inspect`、`Start`、`Stop` 和 `Remove`。其他平台默认使用 [Docker 后端](../apps/server/builder/container/docker.go)，也可通过 `runtime = "docker"` 显式选择。Docker 独立实现容器身份校验、生命周期和回环端口发现，支持从管理页面构建 Linux amd64 Worker 镜像。测试使用 [Mockery 配置](../.mockery.yaml) 生成的替身。
 
 具体环境、启动步骤和失败场景见 [Worker 启动与验收](wechat-launch.zh-CN.md)。以下章节整合了 v0.1 的自动化设计，作为后续功能的验收依据。首期以实例管理和容器登录为交付范围。
 

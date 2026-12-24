@@ -35,6 +35,10 @@ func NewImageBuild() ImageBuild {
 	return newImageBuild(container.BuildWorkerImage)
 }
 
+func NewDockerImageBuild() ImageBuild {
+	return newImageBuild(container.BuildDockerWorkerImage)
+}
+
 func newImageBuild(run func(context.Context, io.Writer) error) ImageBuild {
 	return &imageBuildImpl{run: run, state: "IDLE"}
 }

@@ -25,14 +25,24 @@ func NewInstanceHandler(cfg *config.Config) (*InstanceHandler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewInstanceHandlerWithComponent(instances, cfg.Runtime), nil
+	var build component.ImageBuild
+	switch cfg.Runtime {
+	case "wslc":
+		build = component.NewImageBuild()
+	case "docker":
+		build = component.NewDockerImageBuild()
+	}
+	return &InstanceHandler{
+		instances: instances,
+		build:     build,
+		mode:      cfg.Runtime,
+		platform:  NewPlatformMCP(instances),
+	}, nil
 }
 
-func NewInstanceHandlerWithComponent(instances component.Instance, mode string) *InstanceHandler {
-	return NewInstanceHandlerWithComponents(instances, component.NewImageBuild(), mode)
-}
-
-func NewInstanceHandlerWithComponents(instances component.Instance, build component.ImageBuild, mode string) *InstanceHandler {
+// NewTestInstanceHandler injects components without constructing production dependencies.
+// Tests that do not need image builds can pass nil for build.
+func NewTestInstanceHandler(instances component.Instance, build component.ImageBuild, mode string) *InstanceHandler {
 	return &InstanceHandler{instances: instances, build: build, mode: mode, platform: NewPlatformMCP(instances)}
 }
 
@@ -41,7 +51,9 @@ func (h *InstanceHandler) Run(ctx context.Context) {
 }
 
 func (h *InstanceHandler) Close() error {
-	h.build.Close()
+	if h.build != nil {
+		h.build.Close()
+	}
 	return h.instances.Close()
 }
 
@@ -50,7 +62,7 @@ func (h *InstanceHandler) MCP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *InstanceHandler) WorkerImageBuild(w http.ResponseWriter, r *http.Request) {
-	if h.mode != "wslc" || !localRequest(r) {
+	if h.build == nil || (h.mode != "wslc" && h.mode != "docker") || !localRequest(r) {
 		httpbase.Respond(w, 0, nil, types.ErrNotFound)
 		return
 	}
