@@ -4,13 +4,9 @@
 
 ## 准备本地运行环境
 
-用 `wslc image ls` 确认本机已有 `localhost/webridge/wechat:runtime`。该镜像只包含微信和运行依赖，可以重复使用。新机器可[离线导入](../README.zh-CN.md#启动)。
+安装 [go.work](../go.work) 指定的 Go 工具链和 WSLC。WSLC 从 Amazon ECR Public 获取 `public.ecr.aws/docker/library/debian:bookworm-slim`，Go 按本机模块代理配置下载缺少的依赖。无需提前构建或导入微信镜像。
 
-如果需要自行制作运行环境，先将本地 Debian Bookworm slim amd64 镜像标记为 `localhost/webridge/debian:bookworm-slim`，再在仓库根目录执行以下命令。这个独立的准备步骤需要连接 Debian 软件源和微信官网。[基础镜像构建文件](../apps/worker/Dockerfile.base)会校验微信安装包的 SHA-256。
-
-```powershell
-wslc build -f apps/worker/Dockerfile.base -t localhost/webridge/wechat:runtime .
-```
+每次构建使用 `wslc build --no-cache`，需要访问 Debian 软件源和微信官网。[Dockerfile](../apps/worker/Dockerfile) 会校验微信安装包的 SHA-256。如果上游替换安装包导致校验失败，请先核实新版本和来源，再更新文件中的版本说明与校验值。
 
 ## Worker HTTP
 
@@ -20,7 +16,7 @@ wslc build -f apps/worker/Dockerfile.base -t localhost/webridge/wechat:runtime .
 go run ./apps/server
 ```
 
-打开控制台的 **构建 Worker 镜像**，点击 **开始构建**。Server 用本机 Go 缓存离线编译 Worker，再由 WSLC 生成 `webridge/wechat:local`。Dockerfile 将 `WEBRIDGE_WORKER_PORT` 固定为 `23100`，供 Worker 和健康检查使用。配置密钥后，Server 根据镜像标签 `webridge.worker.port` 将容器端口映射到本机随机端口，旧镜像仍沿用原端口。没有端口标签的镜像需要重新构建。构建最长运行一小时，关闭页面不影响构建，退出控制中心会中止构建。
+打开控制台的 **构建 Worker 镜像**，点击 **开始构建**。Server 交叉编译 Linux amd64 Worker，再由 WSLC 从 Debian 构建 `webridge/wechat:local`。Dockerfile 将 `WEBRIDGE_WORKER_PORT` 固定为 `23100`，供 Worker 和健康检查使用。配置密钥后，Server 根据镜像标签 `webridge.worker.port` 将容器端口映射到本机随机端口，旧镜像仍沿用原端口。没有端口标签的镜像需要重新构建。构建最长运行一小时，关闭页面不影响构建，退出控制中心会中止构建。
 
 从控制台启动实例。日常使用直接打开浏览器预览即可。若需单独测试 Worker，用 `wslc container ls` 查看端口映射，将示例端口换成本机端口，在 PowerShell 7 的提示中输入配置文件中的密钥。
 

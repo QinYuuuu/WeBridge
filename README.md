@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Manage isolated instances and preview the WeChat window in a browser. The [Worker image](apps/worker/Dockerfile) uses a local Linux WeChat runtime. Each container starts WeChat as a non-root user on a private Xvfb display.
+Manage isolated instances and preview the WeChat window in a browser. The [Worker image](apps/worker/Dockerfile) includes WeChat for Linux and its dependencies. Each container starts WeChat as a non-root user on a private Xvfb display.
 
 ## Run locally
 
@@ -14,9 +14,7 @@ go run ./apps/server
 
 Open the [console](http://127.0.0.1:3780), choose **构建 Worker 镜像**, then click **开始构建**. Close and reopen the dialog to check progress. Skip this step if you already have a local `webridge/wechat:local` image with the Worker port label.
 
-The console builds offline. The host Go toolchain cross-compiles the Worker for Linux amd64. WSLC adds the binary to the local `localhost/webridge/wechat:runtime` image. A missing runtime or Go dependency fails the build. No images are pulled from Docker Hub.
-
-To prepare a new machine, run `wslc save -o runtime.tar localhost/webridge/wechat:runtime` on a machine with the runtime, transfer the archive, and run `wslc load -i runtime.tar`. You can also [prepare the runtime separately](docs/wechat-launch.zh-CN.md#准备本地运行环境). To populate the Go cache ahead of time, run `go -C apps/worker mod download`.
+Each build needs network access. The host Go toolchain cross-compiles the Worker for Linux amd64 and downloads missing modules as needed. WSLC builds a single `webridge/wechat:local` image from Debian Bookworm slim with the build cache disabled. It installs system dependencies and WeChat, then adds the Worker binary. No prebuilt WeChat image is required. See the [build requirements](docs/wechat-launch.zh-CN.md#准备本地运行环境).
 
 The service listens on loopback and has **no authentication or access control**. Anyone with access to the port can manage every instance and rebuild the local image. Keep it local.
 
