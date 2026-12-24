@@ -6,6 +6,30 @@ WeBridge's own code is licensed under the [MIT License](LICENSE). Third-party co
 
 Manage isolated instances and preview the WeChat window in a browser. The [Worker image](apps/worker/Dockerfile) includes WeChat for Linux and its dependencies. Each container starts WeChat as a non-root user on a private Xvfb display.
 
+## Screenshots
+
+These screenshots were captured from a running local WSLC control center. They show instance management, creation options, the image build dialog, and live preview and desktop control of WeChat for Linux. Avatars, account names and instance names have been replaced with placeholders.
+
+**Instance management** — View instance states, start or stop instances, and open their details.
+
+![Instance management with two running WSLC instances](docs/screenshots/instances_zh-CN.PNG)
+
+**Create an instance** — Choose a name and optionally enable Mini Program debug logs.
+
+![Create an instance with a name field and optional debug logging](docs/screenshots/create-instance_zh-CN.PNG)
+
+**Build the Worker image** — Start a build in the browser and follow its progress and logs. The screenshot shows the dialog before a build starts.
+
+![Worker image build dialog in a WSLC environment](docs/screenshots/worker-image-build_zh-CN.PNG)
+
+**Details and login** — Check the WeChat process, window and login status alongside a live preview of the sign-in window.
+
+![Instance details with a live read-only preview of the WeChat sign-in window](docs/screenshots/instance-details_zh-CN.PNG)
+
+**Desktop control** — Control the instance's entire virtual desktop in the browser with mouse, keyboard and full-screen support.
+
+![Live WeChat virtual desktop with full-screen and release-control buttons](docs/screenshots/desktop-control_zh-CN.PNG)
+
 ## Run locally
 
 Use the Go toolchain in [go.work](go.work) and the [native WSLC CLI](https://learn.microsoft.com/en-us/windows/wsl/wsl-container) on Windows. Local Docker Engine / Docker Desktop in Linux container mode is also supported, with the Docker CLI and Buildx installed. Set `runtime = "docker"` at the top level of `config.toml` to select Docker. Windows defaults to WSLC; other platforms default to Docker. Copy [config.example.toml](config.example.toml) to `config.toml`. Both `WEBRIDGE_API_KEY` and `MCP_TOKEN` are required. Set two independent random values at the top level of `config.toml`. A non-empty environment variable overrides its matching file value. To use credentials for this PowerShell session only, run the following commands from the repository root.
