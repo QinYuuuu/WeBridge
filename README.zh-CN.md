@@ -107,14 +107,24 @@ proxy = ""
 
 ### 3. 启动控制中心
 
-在**仓库根目录**运行。如果已在 `config.toml` 中保存两项凭据，只需执行 `go run ./apps/server`；否则可使用以下命令，凭据仅在当前终端会话中生效。
+在 PowerShell 中，配置好两项凭据后运行 [start.ps1](start.ps1)。脚本会从仓库根目录启动服务，按 `Ctrl+C` 停止。
+
+```powershell
+.\start.ps1
+```
+
+默认执行 `go run ./apps/server`。已在仓库根目录编译控制中心时，可运行 `.\start.ps1 -UseBinary` 直接启动已编译的程序。
+
+如果 Windows PowerShell 默认禁止运行脚本，可用 `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\start.ps1` 启动。该设置只对本次进程生效。
+
+如果没有在 `config.toml` 中保存凭据，可以在**仓库根目录**运行以下命令，生成仅在当前终端会话中生效的凭据并启动控制中心。
 
 PowerShell（WSLC 或 Docker）：
 
 ```powershell
 $env:WEBRIDGE_API_KEY = [guid]::NewGuid().ToString("N")
 $env:MCP_TOKEN = [guid]::NewGuid().ToString("N")
-go run ./apps/server
+.\start.ps1
 ```
 
 Linux Shell（Docker，使用 OpenSSL 生成凭据）：
@@ -259,6 +269,8 @@ POST 请求使用 JSON，并携带 16–200 字节的 `Idempotency-Key`；删除
 
 ## 开发
 
+安装 GNU Make 后，在仓库根目录用 `make` 编译控制中心，`make run` 从源码启动，`make check` 运行静态检查，`make test` 运行测试。
+
 [Go 工作区](go.work) 包含 Server 和 Worker 两个模块，网页和 noVNC 资源嵌入 Server。开发工具需要 Node.js 22.13+：
 
 ```sh
@@ -269,7 +281,7 @@ npm run test:web
 npm run validate
 ```
 
-`test:web` 使用 Edge，或通过 `CHROME_PATH` 指定浏览器。升级 noVNC 后运行 `npm run build:novnc`。修改 `.mockery.yaml` 中列出的接口后，使用 `go run github.com/vektra/mockery/v2@v2.53.8` 重新生成测试替身。
+`test:web` 使用 Edge，或通过 `CHROME_PATH` 指定浏览器。升级 noVNC 后运行 `npm run build:novnc`。修改 `.mockery.yaml` 中列出的接口后，使用 `make mocks-gen` 或 `go run github.com/vektra/mockery/v2@v2.53.8` 重新生成测试替身。
 
 [架构文档](docs/architecture.md)中包含后续规划；[早期会话契约](packages/contracts/openapi.yaml)与上方的实例 API 是两套接口。
 
