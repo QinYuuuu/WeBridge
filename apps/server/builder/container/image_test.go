@@ -13,17 +13,20 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"webridge/apps/server/common/config"
 )
 
 func TestWorkerBuildArgs(t *testing.T) {
 	for _, cli := range []string{"wslc.exe", "docker"} {
 		t.Run(cli, func(t *testing.T) {
 			for _, refresh := range []bool{false, true} {
-				args := workerBuildArgs(cli, "context", refresh, "docker.m.daocloud.io/library")
+				cfg := &config.Config{}
+				args := newWorkerBuilder(cli, cfg).buildArgs("context", refresh, "docker.io/library")
 				require.Equal(t, []string{"build", "--progress", "plain", "--target", "runtime"}, args[:5])
 				require.Equal(t, []string{"-f", "apps/worker/Dockerfile", "-t", "webridge/wechat:local", "context"}, args[len(args)-5:])
 				flags := args[5 : len(args)-5]
-				want := []string{"--build-arg", "IMAGE_SOURCE=docker.m.daocloud.io/library"}
+				var want []string
 				if refresh {
 					want = append(want, "--pull", "--no-cache")
 				}
@@ -31,9 +34,31 @@ func TestWorkerBuildArgs(t *testing.T) {
 					want = append(want, "--platform", "linux/amd64", "--load")
 				}
 				require.ElementsMatch(t, want, flags)
+
+				cfg.Build.DebianMirrors = []string{}
+				require.Equal(t, args, newWorkerBuilder(cli, cfg).buildArgs("context", refresh, "docker.io/library"))
+				cfg.Build.DebianMirrors = []string{"mirror.example:8080", "mirror2.example"}
+				cfg.Build.GoProxy = "https://proxy.example|direct"
+				args = newWorkerBuilder(cli, cfg).buildArgs("context", refresh, "docker.m.daocloud.io/library")
+				want = append(want, "--build-arg", "IMAGE_SOURCE=docker.m.daocloud.io/library",
+					"--build-arg", "DEBIAN_MIRRORS=mirror.example:8080 mirror2.example",
+					"--build-arg", "GOPROXY=https://proxy.example|direct")
+				require.ElementsMatch(t, want, args[5:len(args)-5])
 			}
 		})
 	}
+}
+
+func TestWorkerImageDefaultDoesNotSwitchRegistries(t *testing.T) {
+	failure := errors.New("pull failed")
+	var tried []string
+	err := buildWithSources(t.Context(), io.Discard, nil, func(source string, w io.Writer) error {
+		tried = append(tried, source)
+		io.WriteString(w, "ERROR: failed to solve: debian:bookworm-slim: failed to do request: i/o timeout")
+		return failure
+	})
+	require.ErrorIs(t, err, failure)
+	require.Equal(t, []string{"docker.io/library"}, tried)
 }
 
 func TestWorkerImageFallback(t *testing.T) {
@@ -41,12 +66,13 @@ func TestWorkerImageFallback(t *testing.T) {
 		start := time.Now()
 		var sources []string
 		var log strings.Builder
-		err := buildWithSources(t.Context(), &log, nil, func(source string, w io.Writer) error {
+		configured := []string{"docker.io/library", "docker.m.daocloud.io/library", "docker.1ms.run/library"}
+		err := buildWithSources(t.Context(), &log, configured, func(source string, w io.Writer) error {
 			sources = append(sources, source)
 			switch len(sources) {
 			case 1:
 				io.WriteString(w, strings.Repeat("x", 20000)+"\nERROR: failed to solve: ")
-				io.WriteString(w, source+"/golang:1.26.12-bookworm: failed to do request: connection refused\n")
+				io.WriteString(w, "debian:bookworm-slim: failed to do request: connection refused\n")
 			case 2:
 				require.Equal(t, time.Second, time.Since(start))
 				io.WriteString(w, "ERROR: failed to build: failed to solve: DeadlineExceeded: failed to resolve source metadata for "+source+"/node:24-bookworm-slim: i/o timeout")
@@ -56,7 +82,7 @@ func TestWorkerImageFallback(t *testing.T) {
 			return errors.New("pull failed")
 		})
 		require.NoError(t, err)
-		require.Equal(t, []string{"public.ecr.aws/docker/library", "docker.m.daocloud.io/library", "docker.1ms.run/library"}, sources)
+		require.Equal(t, configured, sources)
 		require.Equal(t, 3*time.Second, time.Since(start))
 		require.Contains(t, log.String(), "Retrying with docker.1ms.run/library in 2s")
 	})
@@ -70,7 +96,7 @@ func TestWorkerImageFallbackStops(t *testing.T) {
 		"failed to read dockerfile",
 	} {
 		calls := 0
-		err := buildWithSources(t.Context(), io.Discard, nil, func(source string, w io.Writer) error {
+		err := buildWithSources(t.Context(), io.Discard, []string{"docker.io/library", "mirror.local/library"}, func(source string, w io.Writer) error {
 			calls++
 			io.WriteString(w, "load metadata for "+source+"/debian:bookworm-slim\nERROR: failed to solve: "+reason)
 			return failure

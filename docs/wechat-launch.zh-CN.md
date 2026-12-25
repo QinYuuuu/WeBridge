@@ -14,16 +14,20 @@ WSLC 和 Docker 共用一份 [Dockerfile](../apps/worker/Dockerfile)。`base` �
 
 ### 基础镜像源
 
-控制中心默认依次尝试 Amazon ECR Public、[DaoCloud](https://github.com/DaoCloud/public-image-mirror) 和[毫秒镜像](https://1ms.run/guide/panel)。当构建器报告基础镜像拉取失败时，控制中心等待 1 秒再切换到第二个源，再次失败则等待 2 秒后尝试第三个源。后续等待时间逐次翻倍，最长 8 秒。每个地址按列表顺序尝试一次，所有阶段一起切换，镜像标签保持不变。构建日志会显示当前源和重试时间。
+默认使用 `debian:bookworm-slim`、`golang` 和 `node` 等短镜像名，由当前构建器按自己的 Docker Hub 配置拉取。控制中心默认不会切换到其他仓库。已有 Docker Hub 加速配置时，通常无需再指定镜像源。
 
-要优先使用国内源，可在 `config.toml` 的 `[build]` 段设置 `image_sources`，然后重启控制中心。
+如果在中国大陆访问上游服务较慢，可参考以下示例，在 `config.toml` 的 `[build]` 段只填写需要的选项，然后重启控制中心。
 
 ```toml
 [build]
-image_sources = ["docker.m.daocloud.io/library", "docker.1ms.run/library", "public.ecr.aws/docker/library"]
+image_sources = ["docker.io/library", "docker.m.daocloud.io/library", "docker.1ms.run/library"]
+debian_mirrors = ["mirrors.ustc.edu.cn", "mirrors.aliyun.com"]
+go_proxy = "https://goproxy.cn|https://proxy.golang.org|direct"
 ```
 
-该列表覆盖默认值。只填写可信任的仓库前缀，省略协议、凭据和末尾的斜杠。只配置一个源即可禁用切换。直接运行 Docker 或 WSLC 构建命令时，可用 `--build-arg IMAGE_SOURCE=docker.m.daocloud.io/library` 选择单个源。自动切换由控制中心执行，仅适用于 `FROM` 基础镜像，APT、Go、npm、Yarn 和其他下载仍使用各自的源。
+- `image_sources` 覆盖基础镜像源列表。只填写可信的仓库前缀，省略协议、凭据和末尾斜杠。`docker.io/library` 对应默认的短镜像名。只有基础镜像拉取失败时，控制中心才按顺序切换到下一个源。每次等待时间从 1 秒起逐次翻倍，最长 8 秒。每个源尝试一次，所有构建阶段一起切换。手动构建时可用 `--build-arg IMAGE_SOURCE=docker.m.daocloud.io/library` 指定单个源。
+- `debian_mirrors` 指定在 Debian 官方源之前尝试的 HTTP 镜像，填写主机名或 `主机名:端口`。省略或设为 `[]` 时只使用 `deb.debian.org`。
+- `go_proxy` 仅覆盖 Worker 编译阶段的 `GOPROXY`。省略时沿用构建镜像内 Go 工具链的默认设置。构建参数可能出现在日志中，请勿填写凭据。
 
 ### 使用 Docker
 

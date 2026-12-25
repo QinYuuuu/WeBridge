@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"runtime"
@@ -13,17 +14,17 @@ import (
 )
 
 type Config struct {
-	Port         uint16  `toml:"port"`
-	Runtime      string  `toml:"runtime"`
-	DBPath       string  `toml:"db_path"`
-	WorkerAPIKey string  `toml:"WEBRIDGE_API_KEY" json:"-"`
-	MCPToken     string  `toml:"MCP_TOKEN" json:"-"`
-	Build        Build   `toml:"build"`
-	Network      Network `toml:"network"`
-}
-
-type Build struct {
-	ImageSources []string `toml:"image_sources"`
+	Port         uint16 `toml:"port"`
+	Runtime      string `toml:"runtime"`
+	DBPath       string `toml:"db_path"`
+	WorkerAPIKey string `toml:"WEBRIDGE_API_KEY" json:"-"`
+	MCPToken     string `toml:"MCP_TOKEN" json:"-"`
+	Build        struct {
+		ImageSources  []string `toml:"image_sources"`
+		DebianMirrors []string `toml:"debian_mirrors"`
+		GoProxy       string   `toml:"go_proxy"`
+	} `toml:"build"`
+	Network Network `toml:"network"`
 }
 
 // Mode describes how the control center reaches Workers. Host keeps the
@@ -41,6 +42,7 @@ const (
 
 var proxyAddress = regexp.MustCompile(`^(http|socks5)://[a-zA-Z0-9][a-zA-Z0-9_.-]*:([1-9][0-9]{0,4})$`)
 var imageSource = regexp.MustCompile(`^((localhost|[a-z0-9-]+(\.[a-z0-9-]+)+)(:[0-9]+)?|[a-z0-9-]+:[0-9]+)(/[a-z0-9]+([._-]+[a-z0-9]+)*)*$`)
+var mirrorHost = regexp.MustCompile(`(?i)^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
 
 func (n Network) Validate(runtimeName string) error {
 	switch n.Mode {
@@ -99,6 +101,30 @@ func Load() (*Config, error) {
 	for i, source := range cfg.Build.ImageSources {
 		if !imageSource.MatchString(source) {
 			return nil, fmt.Errorf("config.toml: build.image_sources[%d] must be a registry host with optional port and namespace, without scheme or credentials", i)
+		}
+	}
+	for i, mirror := range cfg.Build.DebianMirrors {
+		host, port, hasPort := strings.Cut(mirror, ":")
+		if !mirrorHost.MatchString(host) {
+			return nil, fmt.Errorf("config.toml: build.debian_mirrors[%d] must be a host with optional port, without scheme, path or credentials", i)
+		}
+		if hasPort {
+			if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+				return nil, fmt.Errorf("config.toml: build.debian_mirrors[%d] port must be between 1 and 65535", i)
+			}
+		}
+	}
+	if cfg.Build.GoProxy != "" {
+		// Build arguments are visible in build logs. Reject embedded credentials.
+		for _, proxy := range strings.Split(strings.ReplaceAll(cfg.Build.GoProxy, "|", ","), ",") {
+			if proxy == "direct" || proxy == "off" {
+				continue
+			}
+			u, err := url.Parse(proxy)
+			if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" ||
+				u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+				return nil, errors.New("config.toml: build.go_proxy must contain HTTP(S) proxy URLs without credentials, queries or fragments, direct or off")
+			}
 		}
 	}
 	if cfg.DBPath == "" {
