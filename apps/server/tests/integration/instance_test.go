@@ -2,6 +2,9 @@ package integration_test
 
 import (
 	"context"
+	"encoding/base64"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -25,12 +28,21 @@ func TestNewWorkerComponents(t *testing.T) {
 	require.Nil(t, c)
 	require.Nil(t, build)
 
+	tlsServer := httptest.NewTLSServer(nil)
+	ca := tlsServer.Certificate().Raw
+	tlsServer.Close()
 	for _, mode := range []string{"wslc", "docker"} {
 		t.Run(mode, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "instances.db")
 			closeDB := testutil.InitDB(t, path)
-			c, build, err := component.NewWorkerComponents(&config.Config{Runtime: mode, Network: config.Network{Mode: "host", Proxy: "http://proxy:3128"}})
+			caPath := filepath.Join(t.TempDir(), "proxy.cer")
+			cfg := &config.Config{Runtime: mode, Network: config.Network{Mode: "host", Proxy: "http://proxy:3128", ProxyCA: caPath}}
+			_, _, err := component.NewWorkerComponents(cfg)
+			require.ErrorContains(t, err, "network.proxy_ca")
+			require.NoError(t, os.WriteFile(caPath, ca, 0600))
+			c, build, err := component.NewWorkerComponents(cfg)
 			require.NoError(t, err)
+			require.NoError(t, os.Remove(caPath))
 			require.Equal(t, "IDLE", build.Status().State)
 			build.Close()
 			item, err := c.Create(t.Context(), "key", "test", true)
@@ -43,6 +55,7 @@ func TestNewWorkerComponents(t *testing.T) {
 			require.Equal(t, item.Name, saved.Name)
 			require.Equal(t, "true", saved.Environment["WMPF_DEBUG_MAIN"])
 			require.Equal(t, "http://proxy:3128", saved.Environment["WEBRIDGE_PROXY_URL"])
+			require.Equal(t, base64.StdEncoding.EncodeToString(ca), saved.Environment["WEBRIDGE_PROXY_CA_DER"])
 			require.True(t, item.WMPFDebugMain)
 
 			closeDB()
@@ -56,6 +69,7 @@ func TestNewWorkerComponents(t *testing.T) {
 			plain, err := reopened.Create(t.Context(), "plain", "direct", false)
 			require.NoError(t, err)
 			require.NotContains(t, plain.Environment, "WEBRIDGE_PROXY_URL")
+			require.NotContains(t, plain.Environment, "WEBRIDGE_PROXY_CA_DER")
 		})
 	}
 }

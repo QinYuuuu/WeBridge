@@ -7,6 +7,26 @@ set -eu
 # setpriv changes the UID but leaves HOME pointing at /root.
 export HOME=/home/worker
 
+if [ -n "${WEBRIDGE_PROXY_CA_DER:-}" ]; then
+	[ -n "${WEBRIDGE_PROXY_URL:-}" ] || { echo "Proxy CA requires WEBRIDGE_PROXY_URL" >&2; exit 1; }
+	ca=/usr/local/share/ca-certificates/webridge-proxy.crt
+	printf '%s' "$WEBRIDGE_PROXY_CA_DER" | base64 -d | openssl x509 -inform DER -out "$ca"
+	unset WEBRIDGE_PROXY_CA_DER
+	update-ca-certificates
+	export NODE_EXTRA_CA_CERTS="$ca"
+
+	# Chromium-based clients may use the user's NSS database. Only the
+	# unprivileged worker should touch files under its writable home.
+	setpriv --reuid=10001 --regid=10001 --clear-groups --no-new-privs -- sh -ec '
+		db="$HOME/.pki/nssdb"
+		mkdir -p "$db"
+		if [ ! -f "$db/cert9.db" ]; then
+			certutil -N -d "sql:$db" --empty-password
+		fi
+		certutil -A -d "sql:$db" -n "WeBridge proxy CA" -t "C,," -i "$NODE_EXTRA_CA_CERTS"
+	'
+fi
+
 if [ -n "${WEBRIDGE_PROXY_URL:-}" ]; then
 	invalid_proxy() {
 		echo "Invalid WEBRIDGE_PROXY_URL, expected http://host:port or socks5://host:port" >&2

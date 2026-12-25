@@ -86,6 +86,7 @@ MCP_TOKEN = ""
 [network]
 mode = "host"
 proxy = ""
+# proxy_ca = ".webridge/ca/yakit.cer"
 ```
 
 | Setting | Meaning |
@@ -97,6 +98,7 @@ proxy = ""
 | `MCP_TOKEN` | Required, separate credential for direct access to each Worker's MCP bridge |
 | `network.mode` | Defaults to `host`. Workers keep the runtime's default network and publish API and MCP ports on host loopback. WSLC supports only this mode. Docker `internal` is reserved for future use |
 | `network.proxy` | Leave empty for direct access or specify a reachable HTTP CONNECT or SOCKS5 proxy, e.g. `http://192.168.1.10:3128` or `socks5://192.168.1.10:1080` |
+| `network.proxy_ca` | Optional proxy CA certificate path. With a proxy, omit it to discover a certificate in `.webridge/ca/`. Set it to `""` to disable discovery. A non-empty `WEBRIDGE_PROXY_CA` overrides this setting |
 
 Set two independent random credentials in the file, or use the environment-variable examples below. Non-empty environment variables override file values. These credentials secure Worker connections; they do not add a login to the management console. Configuration is read from the working directory at startup, so restart the control center after editing it.
 
@@ -108,7 +110,11 @@ Set two independent random credentials in the file, or use the environment-varia
 proxy = "http://host.wslc.internal:8083"
 ```
 
-When configured, the boot script uses `NET_ADMIN` to set up forwarding before dropping privileges and starting WeChat. Outbound IPv4 TCP connections must use the proxy, even if it goes offline. External IPv6 TCP is blocked. UDP and ordinary DNS queries stay outside the proxy. **Each instance keeps its original setting.** After a change, restart the control center and create a new instance.
+**If the proxy decrypts HTTPS**, put one trusted public CA certificate in `.webridge/ca/` in PEM or DER format with a `.crt`, `.cer`, `.pem` or `.der` extension. Never include a private key. An empty or missing directory adds no trust. If multiple files match, set `proxy_ca` to one file using an absolute path or a path relative to the repository root.
+
+Rebuild the Worker image before using a proxy CA for the first time. The control center reads the certificate at startup and saves a copy with each new instance. The Worker adds it to the container's system, NSS and Node.js trust settings. The host is unchanged. Only trust a proxy you allow to decrypt traffic. Apps with separate trust stores or certificate pinning may still reject connections.
+
+When configured, the boot script uses `NET_ADMIN` to set up forwarding before dropping privileges and starting WeChat. Outbound IPv4 TCP connections must use the proxy, even if it goes offline. External IPv6 TCP is blocked. UDP and ordinary DNS queries stay outside the proxy. **Each instance keeps its original proxy and CA settings.** After a change, restart the control center and create a new instance.
 
 ### 3. Start the control center
 

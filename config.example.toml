@@ -18,3 +18,7 @@ mode = "host"
 # Examples: http://proxy:3128 (CONNECT) or socks5://proxy:1080.
 # A non-empty WEBRIDGE_PROXY_URL environment variable overrides this setting.
 proxy = ""
+# With a proxy, omit proxy_ca to use the only .crt, .cer, .pem or .der file
+# in .webridge/ca/ if present. Use a trusted public CA certificate, never a key.
+# Set proxy_ca = "" to disable discovery. Non-empty WEBRIDGE_PROXY_CA overrides it.
+# proxy_ca = ".webridge/ca/yakit.cer"

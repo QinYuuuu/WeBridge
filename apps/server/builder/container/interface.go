@@ -19,6 +19,14 @@ type Spec struct {
 // Only the boot script needs NET_ADMIN, before dropping to the Worker UID.
 // An older image would silently ignore the proxy and allow direct TCP.
 func (s Spec) proxyArgs(labels map[string]string) ([]string, error) {
+	if s.Environment["WEBRIDGE_PROXY_CA_DER"] != "" {
+		if s.Environment["WEBRIDGE_PROXY_URL"] == "" {
+			return nil, errors.New("proxy CA requires a proxy URL")
+		}
+		if labels["webridge.worker.proxy-ca"] != "1" {
+			return nil, ErrImageUnavailable
+		}
+	}
 	if s.Environment["WEBRIDGE_PROXY_URL"] == "" {
 		return nil, nil
 	}

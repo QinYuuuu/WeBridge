@@ -38,6 +38,23 @@ func TestWSLCHostProxy(t *testing.T) {
 	require.NotContains(t, args, "--network")
 	require.Contains(t, args, "127.0.0.1::23100")
 	require.Contains(t, args, "127.0.0.1::43827")
+
+	spec.Environment["WEBRIDGE_PROXY_CA_DER"] = "YWJj"
+	dockerImage := dockerInfo{ID: "test"}
+	dockerImage.Config.Cmd = image.Config.Cmd
+	dockerImage.Config.Labels = image.Config.Labels
+	for _, run := range []func() ([]string, error){
+		func() ([]string, error) { return w.runArgs(spec, image) },
+		func() ([]string, error) { return (&docker{}).runArgs(spec, dockerImage) },
+	} {
+		delete(image.Config.Labels, "webridge.worker.proxy-ca")
+		_, err = run()
+		require.ErrorIs(t, err, ErrImageUnavailable)
+		image.Config.Labels["webridge.worker.proxy-ca"] = "1"
+		args, err = run()
+		require.NoError(t, err)
+		require.Contains(t, args, "WEBRIDGE_PROXY_CA_DER=YWJj")
+	}
 }
 
 func TestWSLCAppExSandbox(t *testing.T) {

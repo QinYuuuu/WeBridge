@@ -55,6 +55,10 @@ func NewWorkerComponents(cfg *config.Config) (Instance, ImageBuild, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	proxyCA, err := cfg.Network.ReadProxyCA()
+	if err != nil {
+		return nil, nil, err
+	}
 	c := newInstanceComponent(rt, cfg.WorkerAPIKey)
 	c.environment = map[string]string{
 		"WEBRIDGE_API_KEY": cfg.WorkerAPIKey,
@@ -65,6 +69,9 @@ func NewWorkerComponents(cfg *config.Config) (Instance, ImageBuild, error) {
 	}
 	if cfg.Network.Proxy != "" {
 		c.environment["WEBRIDGE_PROXY_URL"] = cfg.Network.Proxy
+	}
+	if proxyCA != "" {
+		c.environment["WEBRIDGE_PROXY_CA_DER"] = proxyCA
 	}
 	return c, newImageBuild(rt), nil
 }
