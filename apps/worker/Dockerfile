@@ -7,6 +7,7 @@ FROM ${IMAGE_SOURCE}/golang:1.26.12-bookworm AS worker-build
 WORKDIR /src
 ENV GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOWORK=off GOTOOLCHAIN=local
 COPY worker/go.mod worker/go.sum ./
+ARG GOPROXY=https://proxy.golang.org|https://goproxy.cn|direct
 RUN go mod download
 COPY worker/*.go ./
 RUN go build -mod=readonly -trimpath -buildvcs=false -o /out/webridge-worker .
@@ -70,12 +71,12 @@ RUN useradd --create-home --uid 10001 worker \
     && install -d -m 0755 /opt/wmpf-mcp /usr/share/doc/wmpfdebugger /usr/share/doc/wmpf-mcp
 
 # Debugger: self-contained SEA, GPLv2 notice and source pointer.
-COPY --from=wmpfdebugger /src/dist/wmpfdebugger /usr/local/bin/wmpfdebugger
+COPY --from=wmpfdebugger --chmod=0755 /src/dist/wmpfdebugger /usr/local/bin/wmpfdebugger
 COPY --from=wmpfdebugger /src/LICENSE /usr/share/doc/wmpfdebugger/LICENSE
 COPY --from=wmpfdebugger /src/README.md /usr/share/doc/wmpfdebugger/README.md
 
 # Bridge: Node runtime, compiled ESM, production dependencies, bundled rules.
-COPY --from=wmpf-mcp /usr/local/bin/node /usr/local/bin/node
+COPY --from=wmpf-mcp --chmod=0755 /usr/local/bin/node /usr/local/bin/node
 COPY --from=wmpf-mcp /src/package.json /opt/wmpf-mcp/package.json
 COPY --from=wmpf-mcp /src/dist /opt/wmpf-mcp/dist
 COPY --from=wmpf-mcp /src/node_modules /opt/wmpf-mcp/node_modules
@@ -83,8 +84,10 @@ COPY --from=wmpf-mcp /src/rules /opt/wmpf-mcp/rules
 COPY --from=wmpf-mcp /src/third_party /opt/wmpf-mcp/third_party
 COPY --from=wmpf-mcp /src/LICENSE /usr/share/doc/wmpf-mcp/LICENSE
 
-RUN chmod 0755 /usr/local/bin/wmpfdebugger /usr/local/bin/node \
-    && node --version && /usr/local/bin/wmpfdebugger --help >/dev/null
+# Even --help extracts Frida into $HOME. Keep the smoke test cache out of the image.
+RUN node --version \
+    && HOME=/tmp /usr/local/bin/wmpfdebugger --help >/dev/null \
+    && rm -rf /tmp/.wmpfdebugger
 
 LABEL webridge.wmpf.port=43827
 LABEL webridge.wmpf=1
