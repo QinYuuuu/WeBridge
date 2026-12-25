@@ -2,10 +2,12 @@ package component
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
@@ -198,4 +200,17 @@ func TestDiscardStaleWorkerReply(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, instanceDTO(current), detail)
 	}
+}
+
+func TestInternalMCPRouteIsPrivate(t *testing.T) {
+	f := newFixture(t)
+	i := runningInstance()
+	i.Environment["MCP_TOKEN"] = "saved-token"
+	f.runtime.EXPECT().Inspect(mock.Anything, container.Spec{InstanceID: "a"}).Return(
+		container.State{Exists: true, Running: true, BootID: i.Boot, InternalIP: netip.MustParseAddr("172.21.0.4"), WMPFPort: 43827}, nil).Once()
+	item := f.withWMPF(t.Context(), instanceDTO(i))
+	require.Equal(t, netip.MustParseAddrPort("172.21.0.4:43827"), item.WMPF.InternalEndpoint)
+	data, err := json.Marshal(item.WMPF)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"available":true}`, string(data))
 }

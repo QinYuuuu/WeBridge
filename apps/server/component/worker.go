@@ -3,6 +3,7 @@ package component
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -21,21 +22,25 @@ func (c *instanceComponentImpl) workerEnabled(i types.Instance) bool {
 	return c.workerClients != nil && strings.TrimSpace(i.Environment["WEBRIDGE_API_KEY"]) != ""
 }
 
-// Never use a port from a previous start or from a caller-supplied address.
-func (c *instanceComponentImpl) workerClient(ctx context.Context, i types.Instance) (worker.Client, uint16, error) {
-	port, err := c.workerPort(ctx, i)
+// Never use an address from a previous start or from a caller-supplied address.
+func (c *instanceComponentImpl) workerClient(ctx context.Context, i types.Instance) (worker.Client, netip.AddrPort, error) {
+	endpoint, err := c.workerEndpoint(ctx, i)
 	if err != nil {
-		return nil, 0, err
+		return nil, netip.AddrPort{}, err
 	}
-	return c.workerClients.ForPort(port, i.Environment["WEBRIDGE_API_KEY"]), port, nil
+	return c.workerClients.ForEndpoint(endpoint, i.Environment["WEBRIDGE_API_KEY"]), endpoint, nil
 }
 
-func (c *instanceComponentImpl) workerPort(ctx context.Context, i types.Instance) (uint16, error) {
+func (c *instanceComponentImpl) workerEndpoint(ctx context.Context, i types.Instance) (netip.AddrPort, error) {
 	state, err := c.runtime.Inspect(ctx, container.Spec{InstanceID: i.ID})
 	if err != nil || !state.Exists || !state.Running || !state.Ready || state.BootID != i.Boot || state.WorkerPort == 0 {
-		return 0, worker.ErrUnavailable
+		return netip.AddrPort{}, worker.ErrUnavailable
 	}
-	return state.WorkerPort, nil
+	ip := state.InternalIP
+	if !ip.IsValid() {
+		ip = netip.MustParseAddr("127.0.0.1")
+	}
+	return netip.AddrPortFrom(ip, state.WorkerPort), nil
 }
 
 // Status is a live observation only. A failed read must not change the

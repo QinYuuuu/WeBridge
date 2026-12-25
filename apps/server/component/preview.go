@@ -2,6 +2,7 @@ package component
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	"webridge/apps/server/builder/worker"
@@ -60,7 +61,7 @@ func (c *instanceComponentImpl) PreviewFrame(ctx context.Context, id, preview, t
 	}
 	bounded, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	client, port, err := c.workerClient(bounded, item)
+	client, endpoint, err := c.workerClient(bounded, item)
 	if err != nil {
 		return nil, workerFailure(bounded, err)
 	}
@@ -69,16 +70,16 @@ func (c *instanceComponentImpl) PreviewFrame(ctx context.Context, id, preview, t
 		return nil, workerFailure(bounded, err)
 	}
 
-	if err := c.verifyPreview(bounded, p, item, port); err != nil {
+	if err := c.verifyPreview(bounded, p, item, endpoint); err != nil {
 		return nil, err
 	}
 	return frame, nil
 }
 
-func (c *instanceComponentImpl) verifyPreview(ctx context.Context, p types.PreviewGrant, item types.Instance, port uint16) error {
+func (c *instanceComponentImpl) verifyPreview(ctx context.Context, p types.PreviewGrant, item types.Instance, endpoint netip.AddrPort) error {
 	// Re-check the binding after capture or connection setup, before sending data.
-	current, err := c.workerPort(ctx, item)
-	if err != nil || current != port {
+	current, err := c.workerEndpoint(ctx, item)
+	if err != nil || current != endpoint {
 		return workerFailure(ctx, worker.ErrUnavailable)
 	}
 	if _, err := c.previewInstance(ctx, p); err != nil {

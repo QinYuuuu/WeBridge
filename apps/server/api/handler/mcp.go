@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/netip"
 	"strings"
 	"time"
 
@@ -38,8 +37,7 @@ func NewPlatformMCP(instances instanceReader) *PlatformMCP {
 		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 16 << 20, PropagateRequestCancellation: true,
 	})
 	p.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		peer, err := netip.ParseAddrPort(r.RemoteAddr)
-		if err != nil || !peer.Addr().IsLoopback() || !localRequest(r) || r.URL.RawQuery != "" {
+		if !localPeer(r) || !localRequest(r) || r.URL.RawQuery != "" {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}

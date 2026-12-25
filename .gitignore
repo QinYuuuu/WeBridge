@@ -5,8 +5,12 @@ node_modules/
 /webridge-server.exe
 .webridge/
 /config.toml
+/config.internal.toml
+/data/
 /worker-config.toml
 /third_party/WMPFDebugger/src/third-party/
 *.log
 coverage/
 .mcp.json
+
+/.env

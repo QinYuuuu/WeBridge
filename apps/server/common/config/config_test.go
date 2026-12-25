@@ -202,7 +202,6 @@ func TestUnsupportedNetwork(t *testing.T) {
 	t.Setenv("WEBRIDGE_PROXY_URL", "")
 	for _, tc := range []struct{ data, message string }{
 		{"runtime='wslc'\n[network]\nmode='internal'", "WSLC only supports"},
-		{"runtime='docker'\n[network]\nmode='internal'", "not implemented"},
 		{"network.mode='bridge'", "network.mode"},
 		{"network.mode=''", "network.mode"},
 		{"network.proyx='http://proxy:3128'", "unknown network setting"},
@@ -264,4 +263,48 @@ func TestWorkerEnvironmentValidation(t *testing.T) {
 		require.ErrorContains(t, err, tc.field)
 		require.NotContains(t, err.Error(), "secret-value")
 	}
+}
+
+func TestDockerInternal(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_WORKER_NETWORK", "")
+	t.Setenv("WEBRIDGE_API_KEY", "key")
+	t.Setenv("MCP_TOKEN", "token")
+	t.Setenv("WEBRIDGE_PROXY_CA", "")
+	t.Setenv("WEBRIDGE_PROXY_URL", "")
+	require.NoError(t, os.WriteFile("config.toml", []byte("runtime='docker'\n[network]\nmode='internal'"), 0600))
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, NetworkInternal, cfg.Network.Mode)
+	require.Equal(t, "webridge-workers", cfg.Network.WorkerNetwork())
+	require.Error(t, (Network{Mode: NetworkInternal, Proxy: "invalid"}).Validate("docker"))
+}
+
+func TestWorkerNetworkName(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_API_KEY", "key")
+	t.Setenv("MCP_TOKEN", "token")
+	t.Setenv("WEBRIDGE_PROXY_CA", "")
+	t.Setenv("WEBRIDGE_PROXY_URL", "")
+	t.Setenv("WEBRIDGE_WORKER_NETWORK", "")
+	const data = "runtime='docker'\n[network]\nmode='internal'\nname='file-workers'"
+	require.NoError(t, os.WriteFile("config.toml", []byte(data), 0600))
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, "file-workers", cfg.Network.WorkerNetwork())
+
+	t.Setenv("WEBRIDGE_WORKER_NETWORK", "myproject_workers")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, "myproject_workers", cfg.Network.WorkerNetwork())
+	for _, name := range []string{"bridge", "host", "none", "--help", "a,b", "a/b", "bad network"} {
+		t.Setenv("WEBRIDGE_WORKER_NETWORK", name)
+		_, err = Load()
+		require.ErrorContains(t, err, "network.name")
+	}
+	// Host mode does not read the internal network override.
+	require.NoError(t, os.WriteFile("config.toml", []byte("runtime='docker'"), 0600))
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, Network{Mode: NetworkHost}, cfg.Network)
 }

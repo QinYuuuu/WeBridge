@@ -18,16 +18,21 @@ func (p *PlatformMCP) openBridge(ctx context.Context, item types.Instance) (buil
 	if item.WMPF == nil || !item.WMPF.Available {
 		return nil, buildermcp.ErrUnavailable
 	}
-	endpoint := item.WMPF.MCPURL
-	return buildermcp.New(ctx, endpoint, buildermcp.WithCloseCheck(func(ctx context.Context) error {
+	route := *item.WMPF
+	token := item.Environment["MCP_TOKEN"]
+	check := buildermcp.WithCloseCheck(func(ctx context.Context) error {
 		// An old container's port may already belong to a different process.
 		current, err := p.lookup(ctx, item.ID)
 		if err != nil || current.State != "RUNNING" || current.Boot != item.Boot || current.Generation != item.Generation ||
-			current.WMPF == nil || !current.WMPF.Available || current.WMPF.MCPURL != endpoint {
+			current.WMPF == nil || *current.WMPF != route || current.Environment["MCP_TOKEN"] != token {
 			return buildermcp.ErrUnavailable
 		}
 		return nil
-	}))
+	})
+	if route.InternalEndpoint.IsValid() {
+		return buildermcp.NewInternal(ctx, route.InternalEndpoint, token, check)
+	}
+	return buildermcp.New(ctx, route.MCPURL, check)
 }
 
 type bridgeStatus struct {
