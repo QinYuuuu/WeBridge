@@ -1,19 +1,20 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { api, routes, validate } from './schema.ts'
+import { MockProcess, MockWmpf } from '@webridge/adapter-mock'
 import { sha } from '@webridge/core'
 
 const root = new URL('../', import.meta.url)
-const profilePath = 'configs/profiles/compatibility.example.json'
-const profile = JSON.parse(readFileSync(new URL(profilePath, root), 'utf8'))
-assert.equal(profile.production_allowed, false)
-assert.equal(profile.verified_automation_level, null)
-assert.equal(profile.status, 'unverified')
+const client = new MockProcess(() => assert.fail('Static validation must not execute adapter commands'))
+const capabilities = [
+  ...(await client.describe_capabilities()),
+  ...(await new MockWmpf(client).describe_capabilities()),
+]
 assert.deepEqual(
-  profile.capabilities.map((c: { name: string }) => c.name).sort(),
+  capabilities.map((c) => c.name).sort(),
   [...api.components.schemas.CapabilityName.enum].sort(),
 )
-for (const item of profile.capabilities) assert(validate('CapabilityRecord')(item))
+for (const item of capabilities) assert(validate('CapabilityRecord')(item))
 const schemas = Object.keys(api.components.schemas)
 for (const name of schemas) assert(validate(name))
 let examples = 0
@@ -42,12 +43,12 @@ const report = {
   paths: Object.keys(api.paths).length,
   schemas: schemas.length,
   validated_json_examples: examples,
-  compatibility_status: profile.status,
+  validated_mock_capabilities: capabilities.length,
   production_allowed: false,
   real_wechat_tested: false,
   real_wmpf_tested: false,
   sha256: Object.fromEntries(
-    ['packages/contracts/src/index.ts', 'packages/contracts/openapi.yaml', profilePath].map((file) => [
+    ['packages/contracts/src/index.ts', 'packages/contracts/openapi.yaml', 'packages/adapter-mock/src/index.ts'].map((file) => [
       file,
       sha(readFileSync(new URL(file, root))),
     ]),
