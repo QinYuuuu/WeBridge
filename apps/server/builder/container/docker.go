@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os/exec"
 	"regexp"
 	"sort"
@@ -18,6 +19,10 @@ type docker struct{}
 // published loopback ports must be reachable from the control center.
 func NewDocker() Runtime {
 	return &docker{}
+}
+
+func (*docker) BuildImage(ctx context.Context, output io.Writer, refreshBase bool) error {
+	return buildWorkerImage(ctx, output, "docker", refreshBase)
 }
 
 func runDocker(ctx context.Context, args ...string) (string, error) {

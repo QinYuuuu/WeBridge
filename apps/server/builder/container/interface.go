@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"webridge/apps/server/common/config"
 )
@@ -46,6 +47,8 @@ var (
 )
 
 type Runtime interface {
+	// BuildImage builds the Worker image in this runtime's local image store.
+	BuildImage(ctx context.Context, output io.Writer, refreshBase bool) error
 	Inspect(context.Context, Spec) (State, error)
 	// Start resumes an existing container or creates one if missing.
 	Start(context.Context, Spec) error

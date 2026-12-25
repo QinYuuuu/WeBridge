@@ -147,7 +147,9 @@ A compiled server does not need Go to run, but still needs the selected containe
 
 In the console, choose **Build Worker image → Start build**. Wait for the build to succeed before starting an instance. The build creates `webridge/wechat:local`, including WeChat, the Worker, WMPFDebugger and the MCP bridge. No prebuilt WeChat image is needed.
 
-Closing the dialog leaves the build running; **View build progress** reopens its log. Exiting the control center cancels an active build. Builds use fresh downloads with the cache disabled. An existing compatible local image can be reused. WSLC and Docker use separate image stores, so build again after switching runtimes.
+Regular builds reuse cached base layers. When only the Worker code changes, a cache hit skips installation of WeChat, WMPFDebugger and the MCP bridge. To fetch a newer WeChat release, choose **Refresh base image**. This pulls upstream images and rebuilds the entire Worker image without using the build cache. Existing containers keep their original image.
+
+Closing the dialog leaves the build running. **View build progress** reopens its log. Exiting the control center cancels an active build. WSLC and Docker use separate image stores, so build again after switching runtimes.
 
 ### Sign in and use an instance
 
@@ -247,7 +249,7 @@ The management API uses the control-center address. It is separate from the auth
 | `POST /v1/instances/{id}/start`, `POST /v1/instances/{id}/stop` | Submit `{}`; return an operation and its `Location` |
 | `DELETE /v1/instances/{id}` | Schedule container and instance removal |
 | `GET /v1/operations/{id}` | Read an operation's progress and result |
-| `GET`, `POST /v1/worker-image/build` | Read build status/logs, or submit `{}` to start a build |
+| `GET`, `POST /v1/worker-image/build` | Read status and logs, submit `{}` for a cached build, or submit `{"refresh_base":true}` to refresh the base and rebuild the Worker image |
 | `POST /v1/instances/{id}/previews` | Create a preview session |
 | `GET /v1/instances/{id}/previews/{preview}/frame` | Fetch a PNG frame |
 | `GET /v1/instances/{id}/previews/{preview}/control` | Upgrade to a WebSocket for desktop control |

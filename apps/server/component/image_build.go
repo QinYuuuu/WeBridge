@@ -16,31 +16,23 @@ type BuildStatus struct {
 
 // ImageBuild manages the shared build and log for the local Worker image.
 type ImageBuild interface {
-	Start(key string) BuildStatus
+	Start(key string, refreshBase bool) BuildStatus
 	Status() BuildStatus
 	Close()
 }
 
 type imageBuildImpl struct {
-	mu     sync.Mutex
-	run    func(context.Context, io.Writer) error
-	key    string
-	state  string
-	log    []byte
-	cancel context.CancelFunc
-	done   chan struct{}
+	mu      sync.Mutex
+	runtime container.Runtime
+	key     string
+	state   string
+	log     []byte
+	cancel  context.CancelFunc
+	done    chan struct{}
 }
 
-func NewImageBuild() ImageBuild {
-	return newImageBuild(container.BuildWorkerImage)
-}
-
-func NewDockerImageBuild() ImageBuild {
-	return newImageBuild(container.BuildDockerWorkerImage)
-}
-
-func newImageBuild(run func(context.Context, io.Writer) error) ImageBuild {
-	return &imageBuildImpl{run: run, state: "IDLE"}
+func newImageBuild(rt container.Runtime) ImageBuild {
+	return &imageBuildImpl{runtime: rt, state: "IDLE"}
 }
 
 func (b *imageBuildImpl) Status() BuildStatus {
@@ -49,20 +41,20 @@ func (b *imageBuildImpl) Status() BuildStatus {
 	return BuildStatus{State: b.state, Log: string(b.log)}
 }
 
-func (b *imageBuildImpl) Start(key string) BuildStatus {
+func (b *imageBuildImpl) Start(key string, refreshBase bool) BuildStatus {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.state != "RUNNING" && key != b.key {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 		b.cancel, b.done = cancel, make(chan struct{})
 		b.state, b.key, b.log = "RUNNING", key, nil
-		go b.build(ctx)
+		go b.build(ctx, refreshBase)
 	}
 	return BuildStatus{State: b.state, Log: string(b.log)}
 }
 
-func (b *imageBuildImpl) build(ctx context.Context) {
-	err := b.run(ctx, b)
+func (b *imageBuildImpl) build(ctx context.Context, refreshBase bool) {
+	err := b.runtime.BuildImage(ctx, b, refreshBase)
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}

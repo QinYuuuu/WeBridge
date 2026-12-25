@@ -9,6 +9,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestWorkerBuildArgs(t *testing.T) {
+	for _, cli := range []string{"wslc.exe", "docker"} {
+		t.Run(cli, func(t *testing.T) {
+			for _, refresh := range []bool{false, true} {
+				args := workerBuildArgs(cli, "context", refresh)
+				require.Equal(t, []string{"build", "--progress", "plain", "--target", "runtime"}, args[:5])
+				require.Equal(t, []string{"-f", "apps/worker/Dockerfile", "-t", "webridge/wechat:local", "context"}, args[len(args)-5:])
+				flags := args[5 : len(args)-5]
+				var want []string
+				if refresh {
+					want = append(want, "--pull", "--no-cache")
+				}
+				if cli == "docker" {
+					want = append(want, "--platform", "linux/amd64", "--load")
+				}
+				require.ElementsMatch(t, want, flags)
+			}
+		})
+	}
+}
+
 func TestStageBuildContext(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for name, content := range map[string]string{

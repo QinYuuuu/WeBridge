@@ -19,17 +19,20 @@ import (
 	"webridge/apps/server/tests/internal/testutil"
 )
 
-func TestNewInstanceComponent(t *testing.T) {
-	c, err := component.NewInstanceComponent(&config.Config{Runtime: "invalid"})
+func TestNewWorkerComponents(t *testing.T) {
+	c, build, err := component.NewWorkerComponents(&config.Config{Runtime: "invalid"})
 	require.ErrorContains(t, err, "invalid runtime")
 	require.Nil(t, c)
+	require.Nil(t, build)
 
 	for _, mode := range []string{"wslc", "docker"} {
 		t.Run(mode, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "instances.db")
 			closeDB := testutil.InitDB(t, path)
-			c, err := component.NewInstanceComponent(&config.Config{Runtime: mode, Network: config.Network{Mode: "host", Proxy: "http://proxy:3128"}})
+			c, build, err := component.NewWorkerComponents(&config.Config{Runtime: mode, Network: config.Network{Mode: "host", Proxy: "http://proxy:3128"}})
 			require.NoError(t, err)
+			require.Equal(t, "IDLE", build.Status().State)
+			build.Close()
 			item, err := c.Create(t.Context(), "key", "test", true)
 			require.NoError(t, err)
 			require.NoError(t, c.Close())
@@ -44,7 +47,7 @@ func TestNewInstanceComponent(t *testing.T) {
 
 			closeDB()
 			testutil.InitDB(t, path)
-			reopened, err := component.NewInstanceComponent(&config.Config{Runtime: mode})
+			reopened, _, err := component.NewWorkerComponents(&config.Config{Runtime: mode})
 			require.NoError(t, err)
 			defer reopened.Close()
 			got, err := reopened.Get(t.Context(), item.ID)

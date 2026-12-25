@@ -11,11 +11,16 @@ RUN go build -mod=readonly -trimpath -buildvcs=false -o /out/webridge-worker .
 # Build the Linux x64 WMPF debugger (single executable, embeds Frida and the
 # per-version hook configs). The Node 24 image already includes Yarn Classic.
 FROM public.ecr.aws/docker/library/node:24-bookworm-slim AS wmpfdebugger
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git \
+# Frida falls back to a native build when its prebuilt binding is unavailable.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates git build-essential python3 pkg-config ninja-build \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY wmpfdebugger/package.json wmpfdebugger/yarn.lock ./
-RUN yarn install --frozen-lockfile --network-timeout 600000
+# Use a local release archive when the builder cannot reach GitHub.
+COPY worker/prebuilds/ /opt/prebuilds/
+RUN npm_config_frida_local_prebuilds=/opt/prebuilds \
+    yarn install --frozen-lockfile --network-timeout 600000
 COPY wmpfdebugger/ ./
 RUN yarn build && ./dist/wmpfdebugger --help >/dev/null
 
@@ -27,7 +32,8 @@ RUN npm ci --no-audit --no-fund
 COPY wmpf-mcp-bridge/ ./
 RUN npm run build && npm prune --omit=dev
 
-FROM public.ecr.aws/docker/library/debian:bookworm-slim
+# Shared WeChat environment. Keep Worker sources out of the base layers.
+FROM public.ecr.aws/docker/library/debian:bookworm-slim AS base
 
 # The upstream package only declares its font dependency.
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -68,16 +74,19 @@ COPY --from=wmpf-mcp /src/rules /opt/wmpf-mcp/rules
 COPY --from=wmpf-mcp /src/third_party /opt/wmpf-mcp/third_party
 COPY --from=wmpf-mcp /src/LICENSE /usr/share/doc/wmpf-mcp/LICENSE
 
-COPY wmpf-boot.sh /usr/local/bin/webridge-wmpf-boot
-# Windows build contexts can contain CRLF, which breaks the Linux shebang.
-RUN sed -i 's/\r$//' /usr/local/bin/webridge-wmpf-boot \
-    && sh -n /usr/local/bin/webridge-wmpf-boot \
-    && chmod 0755 /usr/local/bin/webridge-wmpf-boot /usr/local/bin/wmpfdebugger /usr/local/bin/node \
+RUN chmod 0755 /usr/local/bin/wmpfdebugger /usr/local/bin/node \
     && node --version && /usr/local/bin/wmpfdebugger --help >/dev/null
 
 LABEL webridge.wmpf.port=43827
 LABEL webridge.wmpf=1
 EXPOSE 43827
+
+FROM base AS runtime
+COPY wmpf-boot.sh /usr/local/bin/webridge-wmpf-boot
+# Windows build contexts can contain CRLF, which breaks the Linux shebang.
+RUN sed -i 's/\r$//' /usr/local/bin/webridge-wmpf-boot \
+    && sh -n /usr/local/bin/webridge-wmpf-boot \
+    && chmod 0755 /usr/local/bin/webridge-wmpf-boot
 
 USER worker
 WORKDIR /home/worker

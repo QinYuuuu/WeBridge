@@ -6,6 +6,8 @@ import (
 	context "context"
 	container "webridge/apps/server/builder/container"
 
+	io "io"
+
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -20,6 +22,54 @@ type MockRuntime_Expecter struct {
 
 func (_m *MockRuntime) EXPECT() *MockRuntime_Expecter {
 	return &MockRuntime_Expecter{mock: &_m.Mock}
+}
+
+// BuildImage provides a mock function with given fields: ctx, output, refreshBase
+func (_m *MockRuntime) BuildImage(ctx context.Context, output io.Writer, refreshBase bool) error {
+	ret := _m.Called(ctx, output, refreshBase)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BuildImage")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, io.Writer, bool) error); ok {
+		r0 = rf(ctx, output, refreshBase)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockRuntime_BuildImage_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BuildImage'
+type MockRuntime_BuildImage_Call struct {
+	*mock.Call
+}
+
+// BuildImage is a helper method to define mock.On call
+//   - ctx context.Context
+//   - output io.Writer
+//   - refreshBase bool
+func (_e *MockRuntime_Expecter) BuildImage(ctx interface{}, output interface{}, refreshBase interface{}) *MockRuntime_BuildImage_Call {
+	return &MockRuntime_BuildImage_Call{Call: _e.mock.On("BuildImage", ctx, output, refreshBase)}
+}
+
+func (_c *MockRuntime_BuildImage_Call) Run(run func(ctx context.Context, output io.Writer, refreshBase bool)) *MockRuntime_BuildImage_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(io.Writer), args[2].(bool))
+	})
+	return _c
+}
+
+func (_c *MockRuntime_BuildImage_Call) Return(_a0 error) *MockRuntime_BuildImage_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockRuntime_BuildImage_Call) RunAndReturn(run func(context.Context, io.Writer, bool) error) *MockRuntime_BuildImage_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // Inspect provides a mock function with given fields: _a0, _a1

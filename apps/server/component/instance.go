@@ -48,11 +48,12 @@ type instanceComponentImpl struct {
 	environment   map[string]string
 }
 
-// NewInstanceComponent requires database.InitDB to have completed at startup.
-func NewInstanceComponent(cfg *config.Config) (Instance, error) {
+// NewWorkerComponents shares one runtime between instance management and image builds.
+// Call database.InitDB before constructing the components.
+func NewWorkerComponents(cfg *config.Config) (Instance, ImageBuild, error) {
 	rt, err := container.NewRuntime(cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	c := newInstanceComponent(rt, cfg.WorkerAPIKey)
 	c.environment = map[string]string{
@@ -65,7 +66,7 @@ func NewInstanceComponent(cfg *config.Config) (Instance, error) {
 	if cfg.Network.Proxy != "" {
 		c.environment["WEBRIDGE_PROXY_URL"] = cfg.Network.Proxy
 	}
-	return c, nil
+	return c, newImageBuild(rt), nil
 }
 
 // NewInstanceComponentWithRuntime uses the caller's runtime and the shared database.

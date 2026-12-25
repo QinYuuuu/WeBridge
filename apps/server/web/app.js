@@ -92,18 +92,19 @@ function row(item) {
 
 const buildDialog = byId('build-dialog')
 const buildStart = byId('build-start')
+const buildRefresh = byId('build-refresh')
 let buildRuntime = 'wslc'
 let buildTimer
 let buildPending = false
 
-async function updateBuild(start = false) {
+async function updateBuild(options) {
   if (buildPending) return
   clearTimeout(buildTimer)
   buildPending = true
-  buildStart.disabled = true
+  buildStart.disabled = buildRefresh.disabled = true
   byId('build-error').hidden = true
   try {
-    const { state, log } = await request('worker-image/build', start ? {} : undefined)
+    const { state, log } = await request('worker-image/build', options)
     const running = state === 'RUNNING'
     setText(byId('build'), running ? msg('build.progress') : msg('build.title'))
     setText(
@@ -115,7 +116,7 @@ async function updateBuild(start = false) {
     const follow = output.scrollHeight - output.scrollTop - output.clientHeight < 24
     output.hidden = !log
     if (output.textContent !== log) output.textContent = log
-    if (follow || start) output.scrollTop = output.scrollHeight
+    if (follow || options) output.scrollTop = output.scrollHeight
     setText(
       buildStart,
       running
@@ -124,7 +125,7 @@ async function updateBuild(start = false) {
           ? msg('build.start')
           : msg('build.rebuild'),
     )
-    buildStart.disabled = running
+    buildStart.disabled = buildRefresh.disabled = running
     if (running) buildTimer = setTimeout(updateBuild, 1500)
   } catch {
     setText(byId('build-status'), '')
@@ -139,7 +140,8 @@ byId('build').onclick = () => {
   updateBuild()
 }
 byId('build-close').onclick = () => buildDialog.close()
-buildStart.onclick = () => updateBuild(true)
+buildStart.onclick = () => updateBuild({})
+buildRefresh.onclick = () => updateBuild({ refresh_base: true })
 
 let revision = 0
 let previous

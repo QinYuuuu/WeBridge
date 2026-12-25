@@ -21,16 +21,9 @@ type InstanceHandler struct {
 }
 
 func NewInstanceHandler(cfg *config.Config) (*InstanceHandler, error) {
-	instances, err := component.NewInstanceComponent(cfg)
+	instances, build, err := component.NewWorkerComponents(cfg)
 	if err != nil {
 		return nil, err
-	}
-	var build component.ImageBuild
-	switch cfg.Runtime {
-	case "wslc":
-		build = component.NewImageBuild()
-	case "docker":
-		build = component.NewDockerImageBuild()
 	}
 	return &InstanceHandler{
 		instances: instances,
@@ -67,11 +60,14 @@ func (h *InstanceHandler) WorkerImageBuild(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if r.Method == http.MethodPost {
-		key, ok := writeRequest(w, r, &struct{}{})
+		var req struct {
+			RefreshBase bool `json:"refresh_base"`
+		}
+		key, ok := writeRequest(w, r, &req)
 		if !ok {
 			return
 		}
-		httpbase.Respond(w, http.StatusAccepted, h.build.Start(key), nil)
+		httpbase.Respond(w, http.StatusAccepted, h.build.Start(key, req.RefreshBase), nil)
 		return
 	}
 	httpbase.Respond(w, http.StatusOK, h.build.Status(), nil)

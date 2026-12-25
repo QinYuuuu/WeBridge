@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os/exec"
 	"sort"
 	"strconv"
@@ -17,6 +18,10 @@ type wslc struct{}
 // NewWSLC uses the native WSL container CLI and its image store.
 func NewWSLC() Runtime {
 	return &wslc{}
+}
+
+func (*wslc) BuildImage(ctx context.Context, output io.Writer, refreshBase bool) error {
+	return buildWorkerImage(ctx, output, "wslc.exe", refreshBase)
 }
 
 func runWSLC(ctx context.Context, args ...string) (string, error) {
