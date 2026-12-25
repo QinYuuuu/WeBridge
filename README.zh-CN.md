@@ -118,13 +118,21 @@ proxy = "http://host.wslc.internal:8083"
 
 ### 3. 启动控制中心
 
-在 PowerShell 中，配置好两项凭据后运行 [start.ps1](start.ps1)。脚本会从仓库根目录启动服务，按 `Ctrl+C` 停止。
+配置好两项凭据后，根据终端选择启动脚本。两个脚本都会切换到仓库根目录，默认执行 `go run ./apps/server`。按 `Ctrl+C` 停止服务。
+
+Linux Shell（[start.sh](start.sh)）：
+
+```sh
+./start.sh
+```
+
+PowerShell（[start.ps1](start.ps1)）：
 
 ```powershell
 .\start.ps1
 ```
 
-默认执行 `go run ./apps/server`。已在仓库根目录编译控制中心时，可运行 `.\start.ps1 -UseBinary` 直接启动已编译的程序。
+如果已在仓库根目录编译控制中心，可用 `./start.sh --use-binary` 或 `.\start.ps1 -UseBinary` 直接启动。
 
 如果 Windows PowerShell 默认禁止运行脚本，可用 `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\start.ps1` 启动。该设置只对本次进程生效。
 
@@ -143,7 +151,7 @@ Linux Shell（Docker，使用 OpenSSL 生成凭据）：
 ```sh
 export WEBRIDGE_API_KEY="$(openssl rand -hex 32)"
 export MCP_TOKEN="$(openssl rand -hex 32)"
-go run ./apps/server
+./start.sh
 ```
 
 打开 [http://127.0.0.1:3780](http://127.0.0.1:3780)，自定义端口时替换为实际值。网页首次访问时根据浏览器偏好选择简体中文或英文，也可通过页头的语言选择框切换。

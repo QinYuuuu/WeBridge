@@ -118,13 +118,21 @@ When configured, the boot script uses `NET_ADMIN` to set up forwarding before dr
 
 ### 3. Start the control center
 
-After setting both credentials, run [start.ps1](start.ps1) in PowerShell. The script starts the server from the repository root. Press `Ctrl+C` to stop it.
+After setting both credentials, choose the script for your shell. Both scripts switch to the repository root and run `go run ./apps/server` by default. Press `Ctrl+C` to stop the server.
+
+Linux shell ([start.sh](start.sh))
+
+```sh
+./start.sh
+```
+
+PowerShell ([start.ps1](start.ps1))
 
 ```powershell
 .\start.ps1
 ```
 
-The script runs `go run ./apps/server` by default. To use a server binary compiled in the repository root, run `.\start.ps1 -UseBinary`.
+To use a server binary compiled in the repository root, run `./start.sh --use-binary` or `.\start.ps1 -UseBinary`.
 
 If Windows PowerShell blocks scripts by default, run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\start.ps1`. This setting applies only to that process.
 
@@ -143,7 +151,7 @@ Linux shell (Docker; uses OpenSSL to generate credentials):
 ```sh
 export WEBRIDGE_API_KEY="$(openssl rand -hex 32)"
 export MCP_TOKEN="$(openssl rand -hex 32)"
-go run ./apps/server
+./start.sh
 ```
 
 Open [http://127.0.0.1:3780](http://127.0.0.1:3780), or the port you configured. The console automatically selects English or Simplified Chinese from your browser preferences; use the header selector to change it.
