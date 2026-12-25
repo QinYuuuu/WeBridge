@@ -86,6 +86,7 @@ MCP_TOKEN = ""
 [network]
 mode = "host"
 proxy = ""
+# proxy_ca = ".webridge/ca/yakit.cer"
 ```
 
 | 配置项 | 含义 |
@@ -97,6 +98,7 @@ proxy = ""
 | `MCP_TOKEN` | 必填，直连 Worker MCP bridge 的另一项独立凭据 |
 | `network.mode` | 默认 `host`，使用容器默认网络，Worker API 和 MCP 端口映射到宿主机回环地址。WSLC 仅支持此模式，Docker 的 `internal` 尚未实现 |
 | `network.proxy` | 留空时直接出网。可填写容器能访问的 HTTP CONNECT 或 SOCKS5 代理，例如 `http://192.168.1.10:3128` 或 `socks5://192.168.1.10:1080` |
+| `network.proxy_ca` | 可选的代理 CA 证书文件路径。启用代理并省略此项时，从 `.webridge/ca/` 自动查找。设为 `""` 可关闭自动查找。非空环境变量 `WEBRIDGE_PROXY_CA` 优先 |
 
 在文件中填写两个独立的随机凭据，或按下一步通过环境变量设置。非空的同名环境变量优先于文件值。这两项凭据用于 Worker 连接，不会为管理网页增加登录鉴权。配置在启动时从工作目录读取，修改后需重启控制中心。
 
@@ -108,7 +110,11 @@ proxy = ""
 proxy = "http://host.wslc.internal:8083"
 ```
 
-启用代理后，Worker 启动脚本使用 `NET_ADMIN` 配置转发，再降权启动微信。外部 IPv4 TCP 连接强制经过代理，代理不可用时不会回退到直连。外部 IPv6 TCP 连接会被阻止，UDP 和常规 DNS 查询不经过该代理。**代理设置随实例保存**，更改后重启控制中心并创建新实例。
+**代理解密 HTTPS 时**，请将可信代理导出的单张 CA 公共证书放入 `.webridge/ca/`，支持 PEM 或 DER 格式，扩展名为 `.crt`、`.cer`、`.pem` 或 `.der`。不要放入私钥。目录为空或不存在时不额外信任证书。存在多个候选文件时，需用 `proxy_ca` 指定一个文件，路径相对于仓库根目录或使用绝对路径。
+
+首次使用代理 CA 时请重建 Worker 镜像。控制中心启动时读取证书，创建实例时保存证书副本。新 Worker 会在容器内为系统、NSS 和 Node.js 添加信任，宿主机不受影响。只应信任你允许其解密流量的代理。使用独立证书库或证书固定的应用仍可能拒绝连接。
+
+启用代理后，Worker 启动脚本使用 `NET_ADMIN` 配置转发，再降权启动微信。外部 IPv4 TCP 连接强制经过代理，代理不可用时不会回退到直连。外部 IPv6 TCP 连接会被阻止，UDP 和常规 DNS 查询不经过该代理。**代理和 CA 设置随实例保存**，更改后重启控制中心并创建新实例。
 
 ### 3. 启动控制中心
 

@@ -10,6 +10,7 @@ import (
 
 func TestLoad(t *testing.T) {
 	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_PROXY_CA", "")
 	t.Setenv("WEBRIDGE_PROXY_URL", "")
 	t.Setenv("PORT", "4567")
 	t.Setenv("WEBRIDGE_API_KEY", "  test-key  ")
@@ -30,6 +31,7 @@ func TestLoad(t *testing.T) {
 
 func TestWorkerProxy(t *testing.T) {
 	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_PROXY_CA", "")
 	t.Setenv("WEBRIDGE_API_KEY", "test-key")
 	t.Setenv("MCP_TOKEN", "test-token")
 	t.Setenv("WEBRIDGE_PROXY_URL", "")
@@ -60,6 +62,7 @@ func TestWorkerProxy(t *testing.T) {
 
 func TestUnsupportedNetwork(t *testing.T) {
 	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_PROXY_CA", "")
 	t.Setenv("WEBRIDGE_API_KEY", "test-key")
 	t.Setenv("MCP_TOKEN", "test-token")
 	t.Setenv("WEBRIDGE_PROXY_URL", "")
@@ -69,6 +72,7 @@ func TestUnsupportedNetwork(t *testing.T) {
 		{"network.mode='bridge'", "network.mode"},
 		{"network.mode=''", "network.mode"},
 		{"network.proyx='http://proxy:3128'", "unknown network setting"},
+		{"network.proxy_ca='ca.crt'", "network.proxy_ca requires network.proxy"},
 		{"network.proxy='http://secret@proxy:3128'", "network.proxy"},
 	} {
 		require.NoError(t, os.WriteFile("config.toml", []byte(tc.data), 0600))
@@ -80,6 +84,7 @@ func TestUnsupportedNetwork(t *testing.T) {
 
 func TestFileCredentials(t *testing.T) {
 	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_PROXY_CA", "")
 	t.Setenv("WEBRIDGE_API_KEY", "")
 	t.Setenv("MCP_TOKEN", "")
 	data := "WEBRIDGE_API_KEY = ' file-key '\nMCP_TOKEN = ' file-token '\n"
@@ -109,6 +114,7 @@ func TestInvalidConfig(t *testing.T) {
 
 func TestWorkerEnvironmentValidation(t *testing.T) {
 	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_PROXY_CA", "")
 	for _, tc := range []struct{ key, token, field string }{
 		{"", "", "WEBRIDGE_API_KEY and MCP_TOKEN"},
 		{" ", " ", "WEBRIDGE_API_KEY and MCP_TOKEN"},

@@ -43,7 +43,7 @@ FROM public.ecr.aws/docker/library/debian:bookworm-slim AS base
 
 # The upstream package only declares its font dependency.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl dbus-daemon fonts-noto-cjk tini iptables redsocks \
+        ca-certificates openssl libnss3-tools curl dbus-daemon fonts-noto-cjk tini iptables redsocks \
         xauth x11-utils xvfb libxdamage1 libxrandr2 libjpeg62-turbo \
         libasound2 libatomic1 libegl1 libgbm1 libgl1 libgtk-3-0 libnss3 \
         libpulse0 libsecret-1-0 libxkbcommon-x11-0 libxss1 libxtst6 libstdc++6 \
@@ -103,6 +103,7 @@ ENV WEBRIDGE_WORKER_PORT=23100
 LABEL webridge.worker.port=${WEBRIDGE_WORKER_PORT}
 LABEL webridge.worker.environment=1
 LABEL webridge.worker.proxy=1
+LABEL webridge.worker.proxy-ca=1
 COPY --from=worker-build --chmod=0755 /out/webridge-worker /usr/local/bin/webridge-worker
 HEALTHCHECK --interval=2s --timeout=2s --retries=5 CMD curl --noproxy '*' -fsS --max-time 1 "http://127.0.0.1:$WEBRIDGE_WORKER_PORT/health" >/dev/null
 # A previous shutdown can leave the private display's PID lock behind.

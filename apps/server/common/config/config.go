@@ -24,8 +24,9 @@ type Config struct {
 // Mode describes how the control center reaches Workers. Host keeps the
 // runtime's default network and loopback port mappings.
 type Network struct {
-	Mode  string `toml:"mode"`
-	Proxy string `toml:"proxy" json:"-"`
+	Mode    string `toml:"mode"`
+	Proxy   string `toml:"proxy" json:"-"`
+	ProxyCA string `toml:"proxy_ca" json:"-"`
 }
 
 const (
@@ -47,6 +48,9 @@ func (n Network) Validate(runtimeName string) error {
 		return errors.New("network.mode must be host or internal")
 	}
 	if n.Proxy == "" {
+		if n.ProxyCA != "" {
+			return errors.New("network.proxy_ca requires network.proxy")
+		}
 		return nil
 	}
 	matches := proxyAddress.FindStringSubmatch(n.Proxy)
@@ -95,8 +99,15 @@ func Load() (*Config, error) {
 		cfg.Network.Proxy = file.LegacyProxy
 	}
 	cfg.Network.Proxy = setting("WEBRIDGE_PROXY_URL", cfg.Network.Proxy)
+	cfg.Network.ProxyCA = setting("WEBRIDGE_PROXY_CA", cfg.Network.ProxyCA)
 	if err := cfg.Network.Validate(cfg.Runtime); err != nil {
 		return nil, fmt.Errorf("config.toml: %w", err)
+	}
+	if cfg.Network.Proxy != "" && cfg.Network.ProxyCA == "" && !meta.IsDefined("network", "proxy_ca") {
+		cfg.Network.ProxyCA, err = defaultProxyCA()
+		if err != nil {
+			return nil, err
+		}
 	}
 	cfg.WorkerAPIKey = setting("WEBRIDGE_API_KEY", cfg.WorkerAPIKey)
 	cfg.MCPToken = setting("MCP_TOKEN", cfg.MCPToken)
