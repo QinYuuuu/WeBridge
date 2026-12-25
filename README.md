@@ -168,6 +168,8 @@ Closing the dialog leaves the build running. **View build progress** reopens its
 3. Choose **Open preview**, scan the QR code with WeChat on your phone and confirm sign-in. If WeChat shows a saved-account screen, use **Take control** to continue its login flow.
 4. Verify the current account in the WeChat main window. **Take control** lets you operate WeChat, open Mini Programs and use full screen. **Release control** restores read-only preview.
 
+To separate overlapping windows while in control, hold **Alt** and drag anywhere in a window with the left mouse button. Click any visible part of a window to bring it to the front. Release Alt to select text normally.
+
 Only one page can control an instance at a time. Closing preview leaves WeChat running. Debug logs may contain application data; enable them when troubleshooting. See the [Worker and preview guide](docs/wechat-launch.zh-CN.md) for implementation details and checks.
 
 ## Data and upgrades
