@@ -153,7 +153,9 @@ tool_timeout_sec = 60
 
 修改 Server 的环境变量不会更改已有实例的凭据。需要轮换某个实例的凭据时，应使用新凭据创建新实例。
 
-WMPFDebugger 是 GPLv2，bridge 是 MIT。构建镜像会把对应许可证放到 `/usr/share/doc/wmpfdebugger/` 和 `/usr/share/doc/wmpf-mcp/`；分发镜像时按 GPLv2 提供源码获取方式，来源提交记录见 [third_party/README.md](../third_party/README.md)。
+WMPFDebugger 是 GPLv2，bridge 是 MIT。构建镜像会把对应许可证放到 `/usr/share/doc/wmpfdebugger/` 和 `/usr/share/doc/wmpf-mcp/`。分发镜像时按 GPLv2 提供源码获取方式，来源提交记录见 [third_party/README.md](../third_party/README.md)。
+
+仓库不再随附 `WMPFDebugger/src/third-party/`。构建器从 `codeload.github.com` 下载上游 [evi0s/WMPFDebugger](https://github.com/evi0s/WMPFDebugger) 的固定提交源码包，校验 SHA-256 后仅解压该目录。[上游声明](../third_party/WMPFDebugger/README.zh.md#免责声明)这四个文件的版权归腾讯所有。调试器可执行文件仍包含这些模块，发布镜像前请单独确认其分发授权。
 
 ## 版本绑定
 

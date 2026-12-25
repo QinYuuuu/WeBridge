@@ -157,6 +157,8 @@ A compiled server does not need Go to run, but still needs the selected containe
 
 In the console, choose **Build Worker image → Start build**. Wait for the build to succeed before starting an instance. The build creates `webridge/wechat:local`, including WeChat, the Worker, WMPFDebugger and the MCP bridge. No prebuilt WeChat image is needed.
 
+The first build needs access to `codeload.github.com` to extract the [debug protocol modules](third_party/README.md) from a pinned WMPFDebugger archive. Starting an instance requires no further download of these modules.
+
 Regular builds reuse cached base layers. When only the Worker code changes, a cache hit skips installation of WeChat, WMPFDebugger and the MCP bridge. To fetch a newer WeChat release, choose **Refresh base image**. This pulls upstream images and rebuilds the entire Worker image without using the build cache. Existing containers keep their original image.
 
 Closing the dialog leaves the build running. **View build progress** reopens its log. Exiting the control center cancels an active build. WSLC and Docker use separate image stores, so build again after switching runtimes.

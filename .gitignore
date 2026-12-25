@@ -6,6 +6,7 @@ node_modules/
 .webridge/
 /config.toml
 /worker-config.toml
+/third_party/WMPFDebugger/src/third-party/
 *.log
 coverage/
 .mcp.json

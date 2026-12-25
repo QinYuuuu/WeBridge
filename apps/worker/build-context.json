@@ -8,6 +8,7 @@
   "exclude": [
     ".git",
     "node_modules",
+    "third-party",
     "dist",
     ".local",
     "reports",
