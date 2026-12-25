@@ -103,7 +103,13 @@ proxy = ""
 
 **可选的 Worker 出网代理**。非空的 `WEBRIDGE_PROXY_URL` 环境变量优先于 `network.proxy`。省略 `network.proxy` 时仍兼容旧版顶层 `WEBRIDGE_PROXY_URL`。地址必须包含端口，不支持用户名和密码。容器里的 `127.0.0.1` 指向容器自身。
 
-启用代理后，Worker 启动脚本使用 `NET_ADMIN` 配置转发，再降权启动微信。外部 IPv4 TCP 连接强制经过代理，代理不可用时不会回退到直连。外部 IPv6 TCP 连接会被阻止，UDP 和常规 DNS 查询不经过该代理。**代理设置随实例保存**，更改后重启控制中心并创建新实例。旧镜像缺少代理支持时，先重新构建 Worker 镜像。
+**Windows + WSLC 示例**。如果 Windows 上的 MITM 代理支持 HTTP CONNECT，并监听 `0.0.0.0:8083`，请在 `config.toml` 已有的 `[network]` 段中设置 `proxy`。这里的 `0.0.0.0` 表示监听所有 IPv4 接口。Worker 可通过 [WSLC 默认提供的宿主机域名](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-container-settings) `host.wslc.internal` 连接该代理，无需查找宿主机的局域网 IP。
+
+```toml
+proxy = "http://host.wslc.internal:8083"
+```
+
+启用代理后，Worker 启动脚本使用 `NET_ADMIN` 配置转发，再降权启动微信。外部 IPv4 TCP 连接强制经过代理，代理不可用时不会回退到直连。外部 IPv6 TCP 连接会被阻止，UDP 和常规 DNS 查询不经过该代理。**代理设置随实例保存**，更改后重启控制中心并创建新实例。
 
 ### 3. 启动控制中心
 
