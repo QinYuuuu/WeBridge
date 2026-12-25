@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -18,8 +17,8 @@ import (
 )
 
 type docker struct {
-	imageSources []string
-	network      string // empty for host mode
+	workerBuilder
+	network string // empty for host mode
 }
 
 // InternalIngress binds the unauthenticated console only on Compose's ingress
@@ -53,11 +52,7 @@ type dockerNetwork struct{ IPAddress, Gateway string }
 // NewDocker uses the local Docker CLI and its selected daemon. The daemon's
 // published loopback ports must be reachable from the control center.
 func NewDocker(cfg *config.Config) Runtime {
-	return &docker{imageSources: cfg.Build.ImageSources}
-}
-
-func (d *docker) BuildImage(ctx context.Context, output io.Writer, refreshBase bool) error {
-	return buildWorkerImage(ctx, output, "docker", refreshBase, d.imageSources)
+	return &docker{workerBuilder: newWorkerBuilder("docker", cfg)}
 }
 
 func runDocker(ctx context.Context, args ...string) (string, error) {

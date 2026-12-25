@@ -12,24 +12,54 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"webridge/apps/server/common/config"
 )
 
-const workerDockerfile = "apps/worker/Dockerfile"
+const (
+	workerDockerfile = "apps/worker/Dockerfile"
+	dockerHubLibrary = "docker.io/library"
+)
+
+type workerBuilder struct {
+	cli           string
+	imageSources  []string
+	debianMirrors []string
+	goProxy       string
+}
+
+func newWorkerBuilder(cli string, cfg *config.Config) workerBuilder {
+	return workerBuilder{
+		cli:           cli,
+		imageSources:  cfg.Build.ImageSources,
+		debianMirrors: cfg.Build.DebianMirrors,
+		goProxy:       cfg.Build.GoProxy,
+	}
+}
 
 // Both builders resolve the base stage from the same Dockerfile. A refresh
 // must rerun the WeChat download even when its unversioned URL is unchanged.
-func workerBuildArgs(cli, dir string, refreshBase bool, source string) []string {
+func (b workerBuilder) buildArgs(dir string, refreshBase bool, source string) []string {
 	args := []string{"build", "--progress", "plain", "--target", "runtime"}
 	if refreshBase {
 		args = append(args, "--pull", "--no-cache")
 	}
-	if cli == "docker" {
+	if b.cli == "docker" {
 		args = append(args, "--platform", "linux/amd64", "--load")
 	}
-	return append(args, "--build-arg", "IMAGE_SOURCE="+source, "-f", workerDockerfile, "-t", workerImage, dir)
+	if len(b.debianMirrors) > 0 {
+		args = append(args, "--build-arg", "DEBIAN_MIRRORS="+strings.Join(b.debianMirrors, " "))
+	}
+	if b.goProxy != "" {
+		args = append(args, "--build-arg", "GOPROXY="+b.goProxy)
+	}
+	if source != dockerHubLibrary {
+		args = append(args, "--build-arg", "IMAGE_SOURCE="+source)
+	}
+	return append(args, "-f", workerDockerfile, "-t", workerImage, dir)
 }
 
-func buildWorkerImage(ctx context.Context, output io.Writer, cli string, refreshBase bool, sources []string) error {
+func (b workerBuilder) BuildImage(ctx context.Context, output io.Writer, refreshBase bool) error {
 	if _, err := os.Stat(workerDockerfile); err != nil {
 		return fmt.Errorf("start the control center from the repository root: %w", err)
 	}
@@ -43,8 +73,9 @@ func buildWorkerImage(ctx context.Context, output io.Writer, cli string, refresh
 		return fmt.Errorf("prepare Worker image build context: %w", err)
 	}
 
-	return buildWithSources(ctx, output, sources, func(source string, log io.Writer) error {
-		pack := exec.CommandContext(ctx, cli, workerBuildArgs(cli, dir, refreshBase, source)...)
+	return buildWithSources(ctx, output, b.imageSources, func(source string, log io.Writer) error {
+		args := b.buildArgs(dir, refreshBase, source)
+		pack := exec.CommandContext(ctx, b.cli, args...)
 		pack.Stdout, pack.Stderr = log, log
 		pack.WaitDelay = 3 * time.Second
 		return pack.Run()
@@ -53,7 +84,7 @@ func buildWorkerImage(ctx context.Context, output io.Writer, cli string, refresh
 
 func buildWithSources(ctx context.Context, output io.Writer, sources []string, build func(string, io.Writer) error) error {
 	if len(sources) == 0 {
-		sources = []string{"public.ecr.aws/docker/library", "docker.m.daocloud.io/library", "docker.1ms.run/library"}
+		sources = []string{dockerHubLibrary}
 	}
 	delay := time.Second
 	for i, source := range sources {
@@ -105,6 +136,12 @@ func (t buildTail) pullFailed(source string) bool {
 		switch status {
 		case "DeadlineExceeded", "Unavailable", "NotFound", "ResourceExhausted", "Unknown":
 			reason = detail
+		}
+	}
+	// BuildKit can report a Docker Hub pull using the short FROM reference.
+	if source == dockerHubLibrary {
+		if name, _, ok := strings.Cut(reason, ":"); ok && (name == "debian" || name == "node" || name == "golang") {
+			return true
 		}
 	}
 	return strings.HasPrefix(reason, source+"/") ||

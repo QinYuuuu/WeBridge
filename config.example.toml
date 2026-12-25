@@ -11,9 +11,14 @@ WEBRIDGE_API_KEY = ""
 MCP_TOKEN = ""
 
 [build]
-# Optional ordered list of trusted base image sources. Defaults shown below.
-# Use registry/path without a scheme, credentials or trailing slash.
-# image_sources = ["public.ecr.aws/docker/library", "docker.m.daocloud.io/library", "docker.1ms.run/library"]
+# All overrides are optional. Leave these commented to use the builder's Docker
+# Hub settings, deb.debian.org and the Go toolchain's default module proxy.
+# Base image registries in priority order. Use registry/path without a scheme.
+# image_sources = ["docker.io/library", "docker.m.daocloud.io/library", "docker.1ms.run/library"]
+# Debian HTTP mirrors (host or host:port) to try before deb.debian.org.
+# debian_mirrors = ["mirrors.ustc.edu.cn", "mirrors.aliyun.com"]
+# Optional GOPROXY for the Worker build. Never include credentials in build args.
+# go_proxy = "https://goproxy.cn|https://proxy.golang.org|direct"
 
 [network]
 # "host" keeps the default container network and loopback port mappings.

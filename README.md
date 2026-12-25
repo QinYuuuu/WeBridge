@@ -176,7 +176,11 @@ A compiled server does not need Go to run, but still needs the selected containe
 
 In the console, choose **Build Worker image → Start build**. Wait for the build to succeed before starting an instance. The build creates `webridge/wechat:local`, including WeChat, the Worker, WMPFDebugger and the MCP bridge. No prebuilt WeChat image is needed.
 
-The control center pulls base images from Amazon ECR Public first. If a pull fails, it waits one second before trying DaoCloud, then two seconds before trying 1ms. To change the order or restrict builds to specific registries, set `image_sources` under `[build]` in [config.toml](config.example.toml).
+WeBridge uses short image names such as `debian:bookworm-slim` by default, so Docker builds can use the builder's existing Docker Hub mirror settings.
+
+Because [WSLC currently lacks a global Docker Hub mirror setting](https://github.com/microsoft/WSL/issues/40951), WeBridge provides an optional `image_sources` setting under `[build]` in `config.toml`. If Docker Hub is slow or unreachable, list trusted registries in the order you want the control center to try them. If a base image pull fails, it tries the next registry.
+
+Debian packages come from deb.debian.org, and Go uses the build image's default module proxy. To override these independently, set `debian_mirrors` or `go_proxy` in the same section. See the [example configuration](config.example.toml) and restart the control center after making changes.
 
 The first build needs access to `codeload.github.com` to extract the [debug protocol modules](third_party/README.md) from a pinned WMPFDebugger archive. Starting an instance requires no further download of these modules.
 

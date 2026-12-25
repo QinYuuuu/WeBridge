@@ -59,6 +59,56 @@ func TestWorkerImageSources(t *testing.T) {
 	require.ErrorContains(t, err, "unknown build setting")
 }
 
+func TestDebianMirrors(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_API_KEY", "test-key")
+	t.Setenv("MCP_TOKEN", "test-token")
+	t.Setenv("WEBRIDGE_PROXY_URL", "")
+	t.Setenv("WEBRIDGE_PROXY_CA", "")
+	const section = "[build]\ndebian_mirrors = "
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Nil(t, cfg.Build.DebianMirrors)
+
+	require.NoError(t, os.WriteFile("config.toml", []byte(section+"[]"), 0600))
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, []string{}, cfg.Build.DebianMirrors)
+
+	require.NoError(t, os.WriteFile("config.toml", []byte(section+`["apt.local:8080", "mirrors.ustc.edu.cn"]`), 0600))
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, []string{"apt.local:8080", "mirrors.ustc.edu.cn"}, cfg.Build.DebianMirrors)
+
+	for _, mirror := range []string{"", "https://mirror.example", "user:secret@mirror.example", "host/debian",
+		"host other", "host|other", "host:0", "host:65536", "host:", "host:abc", "bad..example"} {
+		require.NoError(t, os.WriteFile("config.toml", []byte(section+`["`+mirror+`"]`), 0600))
+		_, err := Load()
+		require.ErrorContains(t, err, "build.debian_mirrors[0]")
+		require.NotContains(t, err.Error(), "secret")
+	}
+}
+
+func TestBuildGoProxy(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_API_KEY", "test-key")
+	t.Setenv("MCP_TOKEN", "test-token")
+	t.Setenv("WEBRIDGE_PROXY_URL", "")
+	t.Setenv("WEBRIDGE_PROXY_CA", "")
+	for _, proxy := range []string{"", "direct", "off", "https://goproxy.cn|https://proxy.golang.org,direct"} {
+		require.NoError(t, os.WriteFile("config.toml", []byte(`build.go_proxy = "`+proxy+`"`), 0600))
+		cfg, err := Load()
+		require.NoError(t, err)
+		require.Equal(t, proxy, cfg.Build.GoProxy)
+	}
+	for _, proxy := range []string{"https://user:secret@proxy.example", "https://proxy.example?key=secret", "proxy.example", "https://proxy.example|"} {
+		require.NoError(t, os.WriteFile("config.toml", []byte(`build.go_proxy = "`+proxy+`"`), 0600))
+		_, err := Load()
+		require.ErrorContains(t, err, "build.go_proxy")
+		require.NotContains(t, err.Error(), "secret")
+	}
+}
+
 func TestWorkerProxy(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("WEBRIDGE_PROXY_CA", "")

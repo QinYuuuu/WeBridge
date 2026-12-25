@@ -1,29 +1,83 @@
-# The control center can retry with another registry and namespace.
-ARG IMAGE_SOURCE=public.ecr.aws/docker/library
+# Use short Docker Hub names by default so the builder can use its own mirrors.
+ARG IMAGE_SOURCE=
+ARG IMAGE_PREFIX=${IMAGE_SOURCE:+${IMAGE_SOURCE}/}
+ARG DEBIAN_MIRRORS=
+
+# Share the installer across the two Debian stages without shipping it.
+# COPY heredocs preserve Windows line endings, so strip CR before running sh.
+FROM scratch AS apt-helper
+COPY <<'INSTALL' /apt-install.sh
+#!/bin/sh
+# Use the Bookworm image's suites and signing keys for every mirror. The slim
+# images do not have a CA bundle until this step installs ca-certificates.
+set -eu
+
+download=
+if [ "$1" = "--download" ]; then
+    download=$2
+    shift 2
+fi
+
+sources=/tmp/webridge.sources
+trap 'rm -f "$sources"' EXIT
+
+apt() {
+    # Keep archives outside the path cleared by Debian's docker-clean hook.
+    apt-get -o Dir::Etc::sourcelist="$sources" -o Dir::Etc::sourceparts=- \
+        -o Dir::Cache::archives=/var/cache/webridge-apt \
+        -o Acquire::Retries=1 -o Acquire::http::Timeout=15 "$@"
+}
+
+fetch() {
+    apt update --error-on=any &&
+        apt install -y --no-install-recommends --download-only "$@" &&
+        { [ -z "$download" ] || (cd /tmp && apt download "$download"); }
+}
+
+for host in $DEBIAN_MIRRORS deb.debian.org; do
+    echo "Debian packages from $host"
+    sed "s|http://deb.debian.org/|http://$host/|g" /etc/apt/sources.list.d/debian.sources > "$sources"
+    if fetch "$@"; then
+        # Never retry a partially executed package installation on a new mirror.
+        apt install -y --no-install-recommends --no-download "$@"
+        exit 0
+    fi
+    echo "Could not fetch Debian packages from $host" >&2
+done
+exit 1
+INSTALL
 
 # Build the Worker entirely inside the image. Keep the Go version in sync with
 # apps/worker/go.mod; only the executable is copied into the runtime stage.
-FROM ${IMAGE_SOURCE}/golang:1.26.12-bookworm AS worker-build
+FROM ${IMAGE_PREFIX}golang:1.26.12-bookworm AS worker-build
 WORKDIR /src
 ENV GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOWORK=off GOTOOLCHAIN=local
 COPY worker/go.mod worker/go.sum ./
-ARG GOPROXY=https://proxy.golang.org|https://goproxy.cn|direct
-RUN go mod download
+# Leave the Go toolchain's default alone unless a proxy was requested.
+ARG GOPROXY
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY worker/*.go ./
-RUN go build -mod=readonly -trimpath -buildvcs=false -o /out/webridge-worker .
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go build -mod=readonly -trimpath -buildvcs=false -o /out/webridge-worker .
 
 # Build the Linux x64 WMPF debugger (single executable, embeds Frida and the
 # per-version hook configs). The Node 24 image already includes Yarn Classic.
-FROM ${IMAGE_SOURCE}/node:24-bookworm-slim AS wmpfdebugger
+FROM ${IMAGE_PREFIX}node:24-bookworm-slim AS wmpfdebugger
 # Frida falls back to a native build when its prebuilt binding is unavailable.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates git build-essential python3 pkg-config ninja-build \
-    && rm -rf /var/lib/apt/lists/*
+ARG DEBIAN_MIRRORS
+RUN --mount=type=bind,from=apt-helper,source=/apt-install.sh,target=/tmp/apt-install.sh \
+    --mount=type=cache,id=webridge-debugger-archives,target=/var/cache/webridge-apt,sharing=locked \
+    --mount=type=cache,id=webridge-debugger-lists,target=/var/lib/apt/lists,sharing=locked \
+    sed 's/\r$//' /tmp/apt-install.sh | sh -s -- \
+        ca-certificates git build-essential python3 pkg-config ninja-build
 WORKDIR /src
 COPY wmpfdebugger/package.json wmpfdebugger/yarn.lock ./
 # Use a local release archive when the builder cannot reach GitHub.
 COPY worker/prebuilds/ /opt/prebuilds/
-RUN npm_config_frida_local_prebuilds=/opt/prebuilds \
+RUN --mount=type=cache,target=/var/cache/yarn \
+    --mount=type=cache,id=webridge-debugger-npm,target=/root/.npm \
+    YARN_CACHE_FOLDER=/var/cache/yarn npm_config_frida_local_prebuilds=/opt/prebuilds \
     yarn install --frozen-lockfile --network-timeout 600000
 # Restore only the protocol modules from upstream WMPFDebugger v0.2.2.
 ARG WMPF_COMMIT=8171941c88d544cd5c9d70c024c0454695a41508
@@ -35,30 +89,36 @@ COPY wmpfdebugger/ ./
 RUN yarn build && ./dist/wmpfdebugger --help >/dev/null
 
 # Build the MCP bridge and keep only its production dependencies.
-FROM ${IMAGE_SOURCE}/node:22-bookworm-slim AS wmpf-mcp
+FROM ${IMAGE_PREFIX}node:22-bookworm-slim AS wmpf-mcp
 WORKDIR /src
 COPY wmpf-mcp-bridge/package.json wmpf-mcp-bridge/package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN --mount=type=cache,id=webridge-bridge-npm,target=/root/.npm \
+    npm ci --prefer-offline --no-audit --no-fund
 COPY wmpf-mcp-bridge/ ./
-RUN npm run build && npm prune --omit=dev
+RUN --mount=type=cache,id=webridge-bridge-npm,target=/root/.npm \
+    npm run build && npm prune --omit=dev --no-audit --no-fund --prefer-offline
 
 # Shared WeChat environment. Keep Worker sources out of the base layers.
-FROM ${IMAGE_SOURCE}/debian:bookworm-slim AS base
+FROM ${IMAGE_PREFIX}debian:bookworm-slim AS base
 
 # The upstream package only declares its font dependency.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+ARG DEBIAN_MIRRORS
+RUN --mount=type=bind,from=apt-helper,source=/apt-install.sh,target=/tmp/apt-install.sh \
+    --mount=type=cache,id=webridge-base-archives,target=/var/cache/webridge-apt,sharing=locked \
+    --mount=type=cache,id=webridge-base-lists,target=/var/lib/apt/lists,sharing=locked \
+    sed 's/\r$//' /tmp/apt-install.sh | sh -s -- --download tigervnc-scraping-server \
         ca-certificates openssl libnss3-tools curl dbus-daemon fonts-noto-cjk tini iptables redsocks \
         xauth x11-utils xvfb libxdamage1 libxrandr2 libjpeg62-turbo \
         libasound2 libatomic1 libegl1 libgbm1 libgl1 libgtk-3-0 libnss3 \
         libpulse0 libsecret-1-0 libxkbcommon-x11-0 libxss1 libxtst6 libstdc++6 \
         libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
         libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 \
-    && cd /tmp && apt-get download tigervnc-scraping-server \
+    && cd /tmp \
     && dpkg-deb -x tigervnc-scraping-server_*.deb /tmp/tiger \
     && install -m 755 tiger/usr/bin/X0tigervnc /usr/bin/X0tigervnc \
     && install -D -m 644 tiger/usr/share/doc/tigervnc-scraping-server/copyright /usr/share/doc/tigervnc-scraping-server/copyright \
     && X0tigervnc -version \
-    && rm -rf /tmp/tiger /tmp/tigervnc-scraping-server_*.deb /var/lib/apt/lists/*
+    && rm -rf /tmp/tiger /tmp/tigervnc-scraping-server_*.deb
 
 # Install the Linux x86_64 package from the official WeChat download URL.
 RUN curl -fsSL --retry 3 -o /tmp/wechat.deb \
