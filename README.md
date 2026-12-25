@@ -168,6 +168,8 @@ A compiled server does not need Go to run, but still needs the selected containe
 
 In the console, choose **Build Worker image → Start build**. Wait for the build to succeed before starting an instance. The build creates `webridge/wechat:local`, including WeChat, the Worker, WMPFDebugger and the MCP bridge. No prebuilt WeChat image is needed.
 
+The control center pulls base images from Amazon ECR Public first. If a pull fails, it waits one second before trying DaoCloud, then two seconds before trying 1ms. To change the order or restrict builds to specific registries, set `image_sources` under `[build]` in [config.toml](config.example.toml).
+
 The first build needs access to `codeload.github.com` to extract the [debug protocol modules](third_party/README.md) from a pinned WMPFDebugger archive. Starting an instance requires no further download of these modules.
 
 Regular builds reuse cached base layers. When only the Worker code changes, a cache hit skips installation of WeChat, WMPFDebugger and the MCP bridge. To fetch a newer WeChat release, choose **Refresh base image**. This pulls upstream images and rebuilds the entire Worker image without using the build cache. Existing containers keep their original image.

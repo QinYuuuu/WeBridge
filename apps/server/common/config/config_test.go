@@ -29,6 +29,36 @@ func TestLoad(t *testing.T) {
 	require.Equal(t, &Config{Port: 8080, Runtime: "wslc", DBPath: "data/test.db", WorkerAPIKey: "test-key", MCPToken: "mcp-token", Network: Network{Mode: "host"}}, cfg)
 }
 
+func TestWorkerImageSources(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_API_KEY", "test-key")
+	t.Setenv("MCP_TOKEN", "test-token")
+	t.Setenv("WEBRIDGE_PROXY_URL", "")
+	t.Setenv("WEBRIDGE_PROXY_CA", "")
+	require.NoError(t, os.WriteFile("config.toml", []byte("[build]\n[network]\nmode = 'host'"), 0600))
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Empty(t, cfg.Build.ImageSources)
+
+	const section = "[build]\nimage_sources = "
+	require.NoError(t, os.WriteFile("config.toml", []byte(section+`["docker.m.daocloud.io/library", "localhost:5000/docker/library"]`), 0600))
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, []string{"docker.m.daocloud.io/library", "localhost:5000/docker/library"}, cfg.Build.ImageSources)
+	for _, data := range []string{`[]`, `[""]`, `["user:secret@mirror.example/library"]`, `["https://mirror.example"]`, `["docker.io/library/"]`} {
+		require.NoError(t, os.WriteFile("config.toml", []byte(section+data), 0600))
+		_, err := Load()
+		require.ErrorContains(t, err, "build.image_sources")
+		require.NotContains(t, err.Error(), "secret")
+	}
+	require.NoError(t, os.WriteFile("config.toml", []byte(`worker_image_sources = ["docker.io/library"]`), 0600))
+	_, err = Load()
+	require.ErrorContains(t, err, "move worker_image_sources to build.image_sources")
+	require.NoError(t, os.WriteFile("config.toml", []byte(`build.image_source = ["docker.io/library"]`), 0600))
+	_, err = Load()
+	require.ErrorContains(t, err, "unknown build setting")
+}
+
 func TestWorkerProxy(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("WEBRIDGE_PROXY_CA", "")

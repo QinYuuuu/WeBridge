@@ -33,7 +33,7 @@ func TestWSLCPreview(t *testing.T) {
 		defer cancel()
 		items, err := database.NewInstanceStore().List(ctx)
 		require.NoError(t, err)
-		rt := container.NewWSLC()
+		rt := container.NewWSLC(cfg)
 		for _, item := range items {
 			require.NoError(t, rt.Remove(ctx, container.Spec{InstanceID: item.PublicID}))
 		}

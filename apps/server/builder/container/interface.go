@@ -73,9 +73,9 @@ func NewRuntime(cfg *config.Config) (Runtime, error) {
 	}
 	switch cfg.Runtime {
 	case "wslc":
-		return NewWSLC(), nil
+		return NewWSLC(cfg), nil
 	case "docker":
-		return NewDocker(), nil
+		return NewDocker(cfg), nil
 	default:
 		return nil, fmt.Errorf("invalid runtime %q", cfg.Runtime)
 	}

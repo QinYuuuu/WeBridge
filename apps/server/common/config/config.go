@@ -18,7 +18,12 @@ type Config struct {
 	DBPath       string  `toml:"db_path"`
 	WorkerAPIKey string  `toml:"WEBRIDGE_API_KEY" json:"-"`
 	MCPToken     string  `toml:"MCP_TOKEN" json:"-"`
+	Build        Build   `toml:"build"`
 	Network      Network `toml:"network"`
+}
+
+type Build struct {
+	ImageSources []string `toml:"image_sources"`
 }
 
 // Mode describes how the control center reaches Workers. Host keeps the
@@ -35,6 +40,7 @@ const (
 )
 
 var proxyAddress = regexp.MustCompile(`^(http|socks5)://[a-zA-Z0-9][a-zA-Z0-9_.-]*:([1-9][0-9]{0,4})$`)
+var imageSource = regexp.MustCompile(`^((localhost|[a-z0-9-]+(\.[a-z0-9-]+)+)(:[0-9]+)?|[a-z0-9-]+:[0-9]+)(/[a-z0-9]+([._-]+[a-z0-9]+)*)*$`)
 
 func (n Network) Validate(runtimeName string) error {
 	switch n.Mode {
@@ -84,12 +90,23 @@ func Load() (*Config, error) {
 	if cfg.Runtime != "wslc" && cfg.Runtime != "docker" {
 		return nil, fmt.Errorf("config.toml: invalid runtime %q", cfg.Runtime)
 	}
+	if meta.IsDefined("worker_image_sources") {
+		return nil, errors.New("config.toml: move worker_image_sources to build.image_sources")
+	}
+	if meta.IsDefined("build", "image_sources") && len(cfg.Build.ImageSources) == 0 {
+		return nil, errors.New("config.toml: build.image_sources cannot be empty")
+	}
+	for i, source := range cfg.Build.ImageSources {
+		if !imageSource.MatchString(source) {
+			return nil, fmt.Errorf("config.toml: build.image_sources[%d] must be a registry host with optional port and namespace, without scheme or credentials", i)
+		}
+	}
 	if cfg.DBPath == "" {
 		cfg.DBPath = ".webridge/instances-" + cfg.Runtime + ".db"
 	}
 	for _, key := range meta.Undecoded() {
-		if len(key) > 0 && strings.EqualFold(key[0], "network") {
-			return nil, fmt.Errorf("config.toml: unknown network setting %q", key.String())
+		if len(key) > 0 && (strings.EqualFold(key[0], "network") || strings.EqualFold(key[0], "build")) {
+			return nil, fmt.Errorf("config.toml: unknown %s setting %q", key[0], key.String())
 		}
 	}
 	if cfg.Network.Mode == "" {

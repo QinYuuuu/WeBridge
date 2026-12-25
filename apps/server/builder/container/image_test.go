@@ -1,10 +1,16 @@
 package container
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -13,11 +19,11 @@ func TestWorkerBuildArgs(t *testing.T) {
 	for _, cli := range []string{"wslc.exe", "docker"} {
 		t.Run(cli, func(t *testing.T) {
 			for _, refresh := range []bool{false, true} {
-				args := workerBuildArgs(cli, "context", refresh)
+				args := workerBuildArgs(cli, "context", refresh, "docker.m.daocloud.io/library")
 				require.Equal(t, []string{"build", "--progress", "plain", "--target", "runtime"}, args[:5])
 				require.Equal(t, []string{"-f", "apps/worker/Dockerfile", "-t", "webridge/wechat:local", "context"}, args[len(args)-5:])
 				flags := args[5 : len(args)-5]
-				var want []string
+				want := []string{"--build-arg", "IMAGE_SOURCE=docker.m.daocloud.io/library"}
 				if refresh {
 					want = append(want, "--pull", "--no-cache")
 				}
@@ -28,6 +34,67 @@ func TestWorkerBuildArgs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWorkerImageFallback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		var sources []string
+		var log strings.Builder
+		err := buildWithSources(t.Context(), &log, nil, func(source string, w io.Writer) error {
+			sources = append(sources, source)
+			switch len(sources) {
+			case 1:
+				io.WriteString(w, strings.Repeat("x", 20000)+"\nERROR: failed to solve: ")
+				io.WriteString(w, source+"/golang:1.26.12-bookworm: failed to do request: connection refused\n")
+			case 2:
+				require.Equal(t, time.Second, time.Since(start))
+				io.WriteString(w, "ERROR: failed to build: failed to solve: DeadlineExceeded: failed to resolve source metadata for "+source+"/node:24-bookworm-slim: i/o timeout")
+			default:
+				return nil
+			}
+			return errors.New("pull failed")
+		})
+		require.NoError(t, err)
+		require.Equal(t, []string{"public.ecr.aws/docker/library", "docker.m.daocloud.io/library", "docker.1ms.run/library"}, sources)
+		require.Equal(t, 3*time.Second, time.Since(start))
+		require.Contains(t, log.String(), "Retrying with docker.1ms.run/library in 2s")
+	})
+}
+
+func TestWorkerImageFallbackStops(t *testing.T) {
+	failure := errors.New("build failed")
+	for _, reason := range []string{
+		`process "/bin/sh -c go build" did not complete successfully: exit code: 1`,
+		"failed to load cache key: failed to fetch https://codeload.github.com/example",
+		"failed to read dockerfile",
+	} {
+		calls := 0
+		err := buildWithSources(t.Context(), io.Discard, nil, func(source string, w io.Writer) error {
+			calls++
+			io.WriteString(w, "load metadata for "+source+"/debian:bookworm-slim\nERROR: failed to solve: "+reason)
+			return failure
+		})
+		require.ErrorIs(t, err, failure)
+		require.Equal(t, 1, calls)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		sources := []string{"mirror.local/library", "docker.io/library"}
+		var tried []string
+		build := func(source string, w io.Writer) error {
+			tried = append(tried, source)
+			io.WriteString(w, "ERROR: failed to solve: failed to copy: httpReadSeeker: failed open: timeout")
+			return failure
+		}
+		require.ErrorIs(t, buildWithSources(t.Context(), io.Discard, sources, build), failure)
+		require.Equal(t, sources, tried)
+
+		tried = nil
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(50*time.Millisecond, cancel)
+		require.ErrorIs(t, buildWithSources(ctx, io.Discard, sources, build), context.Canceled)
+		require.Equal(t, sources[:1], tried)
+	})
 }
 
 func TestStageBuildContext(t *testing.T) {
