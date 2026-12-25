@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/netip"
+	"os"
 	"os/exec"
 	"regexp"
 	"sort"
@@ -15,7 +17,38 @@ import (
 	"webridge/apps/server/common/config"
 )
 
-type docker struct{ imageSources []string }
+type docker struct {
+	imageSources []string
+	network      string // empty for host mode
+}
+
+// InternalIngress binds the unauthenticated console only on Compose's ingress
+// network. Never fall back to listening on the Worker network or host wildcard.
+func InternalIngress(ctx context.Context, workerNetwork string) (netip.Addr, netip.Addr, error) {
+	hostname, err := os.Hostname()
+	if err != nil {
+		return netip.Addr{}, netip.Addr{}, err
+	}
+	data, err := runDocker(ctx, "container", "inspect", "--format", "{{json .NetworkSettings.Networks}}", hostname)
+	if err != nil {
+		return netip.Addr{}, netip.Addr{}, fmt.Errorf("internal mode requires the Compose server and Docker socket: %w", err)
+	}
+	var networks map[string]dockerNetwork
+	if json.Unmarshal([]byte(data), &networks) != nil || len(networks) != 2 || networks[workerNetwork].IPAddress == "" {
+		return netip.Addr{}, netip.Addr{}, fmt.Errorf("internal mode requires separate ingress and Worker networks")
+	}
+	delete(networks, workerNetwork)
+	for _, network := range networks {
+		ip, _ := netip.ParseAddr(network.IPAddress)
+		gateway, _ := netip.ParseAddr(network.Gateway)
+		if ip.Is4() && ip.IsGlobalUnicast() && gateway.Is4() && gateway.IsGlobalUnicast() {
+			return ip, gateway, nil
+		}
+	}
+	return netip.Addr{}, netip.Addr{}, fmt.Errorf("missing IPv4 ingress address or gateway")
+}
+
+type dockerNetwork struct{ IPAddress, Gateway string }
 
 // NewDocker uses the local Docker CLI and its selected daemon. The daemon's
 // published loopback ports must be reachable from the control center.
@@ -44,9 +77,15 @@ type dockerInfo struct {
 		Labels          map[string]string
 		Entrypoint, Cmd []string
 	}
-	Mounts          []json.RawMessage
+	Mounts     []json.RawMessage
+	HostConfig struct {
+		NetworkMode     string
+		PortBindings    map[string]json.RawMessage
+		PublishAllPorts bool
+	}
 	NetworkSettings struct {
-		Ports map[string][]struct{ HostIP, HostPort string }
+		Networks map[string]dockerNetwork
+		Ports    map[string][]struct{ HostIP, HostPort string }
 	}
 	State struct {
 		Running   bool
@@ -55,12 +94,20 @@ type dockerInfo struct {
 	}
 }
 
-func (info dockerInfo) imagePort(label string) string {
+func (info dockerInfo) portNumber(label string) uint16 {
 	port, err := strconv.ParseUint(info.Config.Labels[label], 10, 16)
-	if err != nil || port == 0 {
+	if err != nil {
+		return 0
+	}
+	return uint16(port)
+}
+
+func (info dockerInfo) imagePort(label string) string {
+	port := info.portNumber(label)
+	if port == 0 {
 		return ""
 	}
-	return strconv.FormatUint(port, 10)
+	return strconv.Itoa(int(port))
 }
 
 func (info dockerInfo) publishedPort(label string) uint16 {
@@ -92,6 +139,10 @@ func (d *docker) Inspect(ctx context.Context, spec Spec) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
+	return d.parseInspect(data, id, spec)
+}
+
+func (d *docker) parseInspect(data, id string, spec Spec) (State, error) {
 	var entries []dockerInfo
 	if err := json.Unmarshal([]byte(data), &entries); err != nil {
 		return State{}, err
@@ -104,14 +155,49 @@ func (d *docker) Inspect(ctx context.Context, spec Spec) (State, error) {
 		ctr.Config.Labels["webridge.instance"] != spec.InstanceID || len(ctr.Mounts) != 0 {
 		return State{}, ErrMismatch
 	}
-	return State{
+	state := State{
 		Exists: true, Running: ctr.State.Running,
-		BootID:     ctr.ID + "@" + ctr.State.StartedAt,
-		WorkerPort: ctr.publishedPort("webridge.worker.port"),
-		WMPFPort:   ctr.publishedPort("webridge.wmpf.port"),
-		Ready:      ctr.State.Running && ctr.State.Health.Status == "healthy",
-		Starting:   ctr.State.Running && ctr.State.Health.Status == "starting",
-	}, nil
+		BootID:   ctr.ID + "@" + ctr.State.StartedAt,
+		Ready:    ctr.State.Running && ctr.State.Health.Status == "healthy",
+		Starting: ctr.State.Running && ctr.State.Health.Status == "starting",
+	}
+	if d.network == "" {
+		if ctr.Config.Labels["webridge.network"] != "" {
+			return State{}, ErrMismatch
+		}
+		state.WorkerPort = ctr.publishedPort("webridge.worker.port")
+		state.WMPFPort = ctr.publishedPort("webridge.wmpf.port")
+		return state, nil
+	}
+	// Reject old published containers even while stopped. Starting them would
+	// re-expose their saved bindings before a running-state check could catch it.
+	if ctr.Config.Labels["webridge.network"] != d.network || ctr.HostConfig.NetworkMode != d.network ||
+		ctr.HostConfig.PublishAllPorts || len(ctr.HostConfig.PortBindings) != 0 {
+		return State{}, ErrMismatch
+	}
+	network, ok := ctr.NetworkSettings.Networks[d.network]
+	if !ok || len(ctr.NetworkSettings.Networks) != 1 {
+		return State{}, ErrMismatch
+	}
+	if !state.Running {
+		return state, nil
+	}
+	for _, bindings := range ctr.NetworkSettings.Ports {
+		if len(bindings) != 0 {
+			return State{}, ErrMismatch
+		}
+	}
+	ip, err := netip.ParseAddr(network.IPAddress)
+	if err != nil || !ip.Is4() || !ip.IsGlobalUnicast() {
+		return State{}, ErrMismatch
+	}
+	state.InternalIP = ip
+	state.WorkerPort = ctr.portNumber("webridge.worker.port")
+	state.WMPFPort = ctr.portNumber("webridge.wmpf.port")
+	if state.WorkerPort == 0 || state.WMPFPort == 0 {
+		return State{}, ErrMismatch
+	}
+	return state, nil
 }
 
 func (d *docker) Start(ctx context.Context, spec Spec) error {
@@ -121,6 +207,13 @@ func (d *docker) Start(ctx context.Context, spec Spec) error {
 	}
 	if state.Exists {
 		id, _, _ := strings.Cut(state.BootID, "@")
+		if d.network != "" {
+			// Compose down/up can replace the bridge while a stopped Worker
+			// retains the old network ID. Refresh its attachment by name.
+			if _, err := runDocker(ctx, "network", "connect", d.network, id); err != nil {
+				return err
+			}
+		}
 		_, err := runDocker(ctx, "start", id)
 		return err
 	}
@@ -175,10 +268,15 @@ func (d *docker) runArgs(spec Spec, image dockerInfo) ([]string, error) {
 		return nil, err
 	}
 	args = append(args, proxy...)
-	if strings.TrimSpace(spec.Environment["WEBRIDGE_API_KEY"]) != "" {
-		args = append(args, "--publish", "127.0.0.1::"+port)
+	if d.network != "" {
+		args = append(args, "--network", d.network, "--label", "webridge.network="+d.network)
+	} else {
+		if strings.TrimSpace(spec.Environment["WEBRIDGE_API_KEY"]) != "" {
+			args = append(args, "--publish", "127.0.0.1::"+port)
+		}
+		args = append(args, "--publish", "127.0.0.1::"+wmpfPort)
 	}
-	args = append(args, "--publish", "127.0.0.1::"+wmpfPort, workerImage)
+	args = append(args, workerImage)
 	// Preserve the image command while the boot helper drops to the worker UID.
 	args = append(args, image.Config.Entrypoint...)
 	return append(args, image.Config.Cmd...), nil

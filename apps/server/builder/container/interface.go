@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 
 	"webridge/apps/server/common/config"
 )
@@ -42,10 +43,11 @@ type State struct {
 	Starting bool
 	Ready    bool
 	BootID   string
-	// WorkerPort is zero when there is no unique IPv4 loopback binding.
+	// InternalIP is set only for a running Worker on the inspected Docker network.
+	// Otherwise both ports refer to published loopback bindings.
+	InternalIP netip.Addr
 	WorkerPort uint16
-	// WMPFPort is the loopback MCP binding.
-	WMPFPort uint16
+	WMPFPort   uint16
 }
 
 var (

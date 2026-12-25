@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"time"
 
@@ -66,6 +67,19 @@ func New(ctx context.Context, target string, options ...Option) (Client, error) 
 	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.User != nil || u.Path != "/mcp" || u.Query().Get("token") == "" {
 		return nil, ErrUnavailable
 	}
+	return connect(ctx, target, options...)
+}
+
+// NewInternal accepts only an endpoint from container inspection. Never
+// relax New's loopback-only policy for URL strings.
+func NewInternal(ctx context.Context, endpoint netip.AddrPort, token string, options ...Option) (Client, error) {
+	if !endpoint.Addr().Is4() || !endpoint.Addr().IsGlobalUnicast() || endpoint.Port() == 0 || token == "" {
+		return nil, ErrUnavailable
+	}
+	return connect(ctx, "http://"+endpoint.String()+"/mcp?token="+url.QueryEscape(token), options...)
+}
+
+func connect(ctx context.Context, target string, options ...Option) (Client, error) {
 	var opts clientOptions
 	for _, option := range options {
 		option(&opts)

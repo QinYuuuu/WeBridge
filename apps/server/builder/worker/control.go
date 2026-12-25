@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"strconv"
 
 	"webridge/apps/server/common/types"
 )
@@ -12,13 +11,13 @@ import (
 // Use RoundTrip directly: no redirects and no http.Client body timeout after
 // the upgrade. The caller bounds setup and owns the upgraded connection.
 func (c *client) Control(ctx context.Context) (io.ReadWriteCloser, error) {
-	if c.port == 0 {
+	if !c.endpoint.IsValid() || c.endpoint.Port() == 0 {
 		return nil, ErrUnavailable
 	}
 	if c.apiKey == "" {
 		return nil, ErrUnauthorized
 	}
-	url := "http://127.0.0.1:" + strconv.Itoa(int(c.port)) + "/v1/wechat/control"
+	url := "http://" + c.endpoint.String() + "/v1/wechat/control"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, ErrUnavailable

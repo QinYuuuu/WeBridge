@@ -11,7 +11,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"strconv"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -48,14 +48,18 @@ var localHTTP = &http.Client{
 }
 
 type client struct {
-	port   uint16
-	apiKey string
+	endpoint netip.AddrPort
+	apiKey   string
 }
 
 // NewClient targets one inspected loopback binding. Resolve it again when
 // the instance changes generation, even if the instance ID stays the same.
 func NewClient(port uint16, apiKey string) Client {
-	return &client{port: port, apiKey: strings.TrimSpace(apiKey)}
+	return newClient(netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port), apiKey)
+}
+
+func newClient(endpoint netip.AddrPort, apiKey string) Client {
+	return &client{endpoint: endpoint, apiKey: strings.TrimSpace(apiKey)}
 }
 
 func (c *client) Health(ctx context.Context) error {
@@ -140,10 +144,10 @@ func hasLoginQR(img image.Image) bool {
 }
 
 func (c *client) get(ctx context.Context, path, media string, limit int64) ([]byte, error) {
-	if c.port == 0 {
+	if !c.endpoint.IsValid() || c.endpoint.Port() == 0 {
 		return nil, ErrUnavailable
 	}
-	url := "http://127.0.0.1:" + strconv.Itoa(int(c.port)) + path
+	url := "http://" + c.endpoint.String() + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, ErrUnavailable

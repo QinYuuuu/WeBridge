@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -28,8 +29,8 @@ func serve(t *testing.T, h http.HandlerFunc) uint16 {
 
 func TestClientFactory(t *testing.T) {
 	factory := NewClientFactory()
-	first := factory.ForPort(62151, " first-key ")
-	second := factory.ForPort(62152, "second-key")
+	first := factory.ForEndpoint(netip.MustParseAddrPort("127.0.0.1:62151"), " first-key ")
+	second := factory.ForEndpoint(netip.MustParseAddrPort("127.0.0.1:62152"), "second-key")
 	require.Equal(t, NewClient(62151, "first-key"), first)
 	require.Equal(t, NewClient(62152, "second-key"), second)
 }
