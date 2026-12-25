@@ -214,8 +214,8 @@ func startMCPBridge() *mcpBridge {
 		for ctx.Err() == nil {
 			cmd := exec.CommandContext(ctx, "node", "/opt/wmpf-mcp/dist/index.js")
 			cmd.Dir = "/home/worker/wmpf"
-			// The platform persists and supplies the bridge environment per instance.
-			cmd.Env = os.Environ()
+			// Only the container bridge should connect before the first MCP client.
+			cmd.Env = append(os.Environ(), "WMPF_AUTO_CDP_URL=ws://127.0.0.1:62000")
 			cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 			err := cmd.Run()
 			if ctx.Err() != nil {

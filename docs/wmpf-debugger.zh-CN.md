@@ -59,7 +59,7 @@ codex mcp add webridge --url http://127.0.0.1:3780/mcp
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wmpf_status","arguments":{"instance_id":"inst_123"}}}
 ```
 
-例如，通过平台启动 bridge 的调试连接，以及使用原有的 `expression` 参数：
+打开小程序并等到 `appservice_state=READY` 后，可以直接使用 `expression` 参数。下面第一条调用仅在需要启用请求 hook 和快照时使用。
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wmpf_start","arguments":{"instance_id":"inst_123"}}}
@@ -70,7 +70,19 @@ codex mcp add webridge --url http://127.0.0.1:3780/mcp
 
 `tools/list` 合并当前可连接的运行中 Worker 的完整工具列表，自动读取上游所有分页；同名工具只列一次，参数定义取实例 ID 排序后的首个可连接 Worker。没有运行中的 Worker 时只显示三个管理工具，启动实例或更新 bridge 后，让客户端刷新工具列表（必要时重连）。调用本身不依赖之前的工具发现结果。
 
-`cdp_connected=false` 表示 bridge 尚未连接调试器，可以调用 `wmpf_start` 并传入 `instance_id`。直接调用原名 `status` 会返回 bridge 的完整状态；`wmpf_status` 继续提供兼容的状态摘要。
+Worker 启动 bridge 时设置 `WMPF_AUTO_CDP_URL=ws://127.0.0.1:62000`。即使没有 MCP 客户端，bridge 也会等待调试器和小程序，自动选择 AppService。自动选择不会启用网络抓取、注入请求 hook 或生成快照。独立运行 bridge 时，未设置该变量会保留手动连接方式。
+
+`wmpf_status` 返回 `appservice_state`，直连工具 `status` 中对应 `appserviceState`。两者都保留原有连接和选择字段。
+
+| 状态 | 含义 |
+| --- | --- |
+| `DISCONNECTED` | 调试器未启动或连接已断开，Worker 会自动重连 |
+| `CONNECTING` | 正在连接调试器 |
+| `WAITING_MINIAPP` | 已连接调试器，等待打开小程序或等待运行时就绪，此时 `cdp_connected=true`、`appservice_selected=false` 属于正常情况 |
+| `SELECTING` | 正在各调试目标中查找可用的 AppService |
+| `READY` | 已选中 AppService，停止自动探测 |
+
+上下文销毁后，bridge 会清除失效的选择并重新查找。小程序关闭导致 CDP 断开时会重新连接，等待下一次打开。旧版 Worker 没有状态字段，需要在页面打开后手动调用 `wmpf_start`。更新时请重启新版控制中心，重新构建 Worker 镜像并创建新实例，已有容器会继续使用原镜像。
 
 ## 直连单个 Worker
 
@@ -104,7 +116,7 @@ startup_timeout_sec = 20
 tool_timeout_sec = 60
 ```
 
-4. 让 Agent 先调用 `wmpf_start`。它会连接 `ws://127.0.0.1:62000`、选择 appservice context 并注入被动请求 hook。
+4. 登录微信并打开小程序，调用 `status` 查看 `appserviceState`。状态为 `READY` 即可使用。若需要被动请求 hook，调用 `wmpf_start`。
 
 一个 bridge 进程同一时刻只连一条 CDP，因此一个实例对应一个 MCP 地址；同一实例上的多个 MCP 客户端共享 bridge 的全局状态（选中的 context、请求缓冲、hook）。需要隔离时使用不同实例。
 
@@ -147,7 +159,7 @@ Invoke-RestMethod "$base/v1/wmpf/status" -Authentication Bearer -Token (Read-Hos
 | --- | --- |
 | `attached=false`、`debugger_pid=0` | 镜像没有调试器或启动脚本；重新构建镜像，确认 `webridge.wmpf` 标签 |
 | `attached=false`、日志有 `version config not found` | WMPF 版本与 `addresses.<version>.json` 不匹配 |
-| `cdp_ready=false` | 没有登录或还没有打开小程序页面；先打开页面再调 `wmpf_start` |
+| `cdp_ready=false` | CDP 端口还未监听，检查微信登录状态、WeChatAppEx 进程及调试器日志 |
 | `mcp_ready=false` | bridge 启动失败；检查容器日志里的 Node/MCP 报错 |
 | 详情里没有 `wmpf` | 实例是未包含调试能力的旧容器；删除后重新创建 |
 

@@ -2,6 +2,7 @@ import WebSocket from "ws";
 
 export const DEFAULT_CDP_WS_URL = "ws://127.0.0.1:62000";
 export const DEFAULT_CDP_TIMEOUT_MS = 10_000;
+export class CdpTimeoutError extends Error {}
 const MAX_EVENTS = 300;
 
 type CdpParams = Record<string, unknown>;
@@ -78,13 +79,14 @@ export class WmpfCdpClient {
       };
     }
 
-    this.close();
+    if (this.ws) this.close();
     this.currentUrl = wsUrl;
 
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(wsUrl);
       const timer = setTimeout(() => {
         ws.removeAllListeners();
+        ws.once("error", () => {}); // terminate() during the handshake emits an error.
         ws.terminate();
         reject(new Error(`Timed out connecting to ${wsUrl}`));
       }, DEFAULT_CDP_TIMEOUT_MS);
@@ -114,7 +116,7 @@ export class WmpfCdpClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`CDP call timed out after ${timeoutMs}ms: ${method}`));
+        reject(new CdpTimeoutError(`CDP call timed out after ${timeoutMs}ms: ${method}`));
       }, timeoutMs);
 
       this.pending.set(id, { resolve, reject, timer, method });
@@ -400,7 +402,7 @@ export class WmpfCdpClient {
     return Math.max(1, Math.min(MAX_EVENTS, Math.floor(limit)));
   }
 
-  private assertLocalhostWsUrl(wsUrl: string): void {
+  assertLocalhostWsUrl(wsUrl: string): void {
     let parsed: URL;
 
     try {

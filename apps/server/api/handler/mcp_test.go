@@ -122,6 +122,7 @@ func TestPlatformMCPRouting(t *testing.T) {
 				out := callPlatform(t, h, "wmpf_status", map[string]string{"instance_id": id}, false)
 				require.Equal(t, id, out["instance_id"])
 				require.Equal(t, id == "a", out["cdp_connected"])
+				require.NotContains(t, out, "appservice_state", "legacy bridge only reports flags")
 			})
 		}
 	})

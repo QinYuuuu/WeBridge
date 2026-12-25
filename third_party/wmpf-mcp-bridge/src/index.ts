@@ -6,7 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { CapturedExecutionContext, DEFAULT_CDP_WS_URL, WmpfCdpClient } from "./cdp.js";
+import { CapturedExecutionContext, CdpTimeoutError, DEFAULT_CDP_WS_URL, WmpfCdpClient } from "./cdp.js";
 import { registerFeatureTools } from "./feature-tools.js";
 import { apiIdentity, cdpRequestIdentity, findRequest, resolveCdpRequestAddress, uniqueRequests } from "./request-utils.js";
 import { cloudHookExpression, routesExpression } from "./runtime-tools.js";
@@ -14,9 +14,11 @@ import { cloudHookExpression, routesExpression } from "./runtime-tools.js";
 const DEFAULT_MCP_HOST = "127.0.0.1";
 const DEFAULT_MCP_PORT = 43_827;
 const DEFAULT_MAX_LENGTH = 20_000;
+const PROBE_TIMEOUT_MS = 3000;
+const RETRY_MS = 2000;
 const DEFAULT_MCP_TOKEN = "wmpf-local-token";
 const MCP_SERVER_INSTRUCTIONS = [
-  "For wmpf, wmpf-mcp, WMPFDebugger, 微信小程序 runtime debugging or assessment, call wmpf_start first. It connects ws://127.0.0.1:62000, selects appservice, installs passive request hooks, and returns next tools. For local package extraction or source scans, directly call the local-file tools without starting CDP.",
+  "Check status first. WeBridge Workers automatically select appservice when a mini program opens. Use wmpf_start after the page opens for manual setup or request hooks. Local file tools do not need CDP.",
   "Use runtime_eval_appservice for wx, require, getCurrentPages, getApp, and Vuex/store access. Use runtime_eval only for page DOM/window work. Use get_recent_requests, get_all_requests, and get_api_inventory for traffic analysis.",
   "Use miniapp_get_routes/miniapp_navigate for mini program routes, cloud_start_hook/cloud_get_calls for cloud audit, and wxapkg_list_packages/wxapkg_decrypt/scan_directory/scan_wxapkg for local package and source analysis. Local file tools do not require CDP. Bulk route visits and cloud invocation default to dry-run.",
   "All work is for the authorized local WMPFDebugger session. Mutation helpers default to dry-run and require explicit confirmation. If a tool is deferred or hidden, search tools using the query 'wmpf <task>'."
@@ -30,6 +32,15 @@ if (!localOnly && (!MCP_TOKEN.trim() || MCP_TOKEN.trim() === DEFAULT_MCP_TOKEN))
 }
 
 const cdp = new WmpfCdpClient();
+const autoUrl = process.env.WMPF_AUTO_CDP_URL?.trim();
+const defaultUrl = autoUrl || DEFAULT_CDP_WS_URL;
+let activeUrl = defaultUrl;
+let connecting: ReturnType<WmpfCdpClient["connect"]> | undefined;
+let retryTimer: NodeJS.Timeout | undefined;
+let stopping = false;
+let generation = 0;
+let selection: Promise<AppserviceSelection> | undefined;
+let probing = false;
 const attachedTargets = new Map<string, string>();
 let selectedAppservice: AppserviceSelection | undefined;
 let lastAggregationErrors: JsonObject[] = [];
@@ -217,13 +228,73 @@ function remoteObjectValue<T = unknown>(result: JsonObject): T {
   return remoteObject as T;
 }
 
+function appserviceState() {
+  if (connecting) return "CONNECTING";
+  if (!cdp.isConnected()) return "DISCONNECTED";
+  if (selectedAppservice) return "READY";
+  return probing ? "SELECTING" : "WAITING_MINIAPP";
+}
+
+// One connection and one selection per bridge, shared by all MCP sessions.
+async function connectBridge(url: string) {
+  cdp.assertLocalhostWsUrl(url);
+  while (connecting) {
+    if (url === activeUrl) return connecting;
+    await connecting.catch(() => {});
+  }
+  if (url !== activeUrl && autoUrl && activeUrl === autoUrl) {
+    // An explicit app-id URL takes precedence over the automatic default.
+    cdp.close();
+  }
+  if (cdp.isConnected()) return cdp.connect(url);
+  activeUrl = url;
+  connecting = cdp.connect(url).finally(() => {
+    connecting = undefined;
+    scheduleSelection(cdp.isConnected() ? 0 : RETRY_MS);
+  });
+  return connecting;
+}
+
+function scheduleSelection(delay: number) {
+  if (!autoUrl || stopping || selectedAppservice || selection || connecting) return;
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => {
+    if (stopping || selectedAppservice || selection || connecting) return;
+    // Completion of either operation schedules the next step, including retries.
+    const task = cdp.isConnected() ? selectAppserviceContext(false, true) : connectBridge(activeUrl);
+    task.catch(() => {}); // The debugger or the mini program may not be running yet.
+  }, delay);
+  retryTimer.unref();
+}
+
+cdp.onEvent("Bridge.disconnected", () => {
+  generation++;
+  attachedTargets.clear();
+  selectedAppservice = undefined;
+  selection = undefined;
+  probing = false;
+  scheduleSelection(1000);
+});
+
+for (const method of ["Runtime.executionContextDestroyed", "Runtime.executionContextsCleared", "Target.detachedFromTarget"]) {
+  cdp.onEvent(method, () => {
+    if (selectedAppservice && !cdp.getRuntimeContexts().includes(selectedAppservice.context)) {
+      selectedAppservice = undefined;
+      scheduleSelection(250);
+    }
+  });
+}
+cdp.onEvent("Runtime.executionContextCreated", () => scheduleSelection(100));
+
 async function attachToTarget(targetId: string): Promise<string> {
   const existing = attachedTargets.get(targetId);
   if (existing && !cdp.isSessionDetached(existing)) {
     return existing;
   }
 
-  const attached = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+  const epoch = generation;
+  const attached = await cdp.send("Target.attachToTarget", { targetId, flatten: true }, PROBE_TIMEOUT_MS);
+  if (epoch !== generation) throw new Error("CDP connection changed");
   const sessionId = String(attached.sessionId ?? "");
   if (!sessionId) {
     throw new Error(`Target.attachToTarget returned no sessionId for ${targetId}`);
@@ -233,9 +304,9 @@ async function attachToTarget(targetId: string): Promise<string> {
   return sessionId;
 }
 
-async function getTargets(): Promise<TargetInfo[]> {
+async function getTargets(timeoutMs?: number): Promise<TargetInfo[]> {
   requireCdpConnected();
-  const result = await cdp.send("Target.getTargets");
+  const result = await cdp.send("Target.getTargets", {}, timeoutMs);
   const targetInfos = Array.isArray(result.targetInfos) ? result.targetInfos : [];
   return targetInfos
     .filter(isRecord)
@@ -269,7 +340,7 @@ function scoreProbe(probe: JsonObject): number {
   return score;
 }
 
-async function probeRuntimeContext(target: TargetInfo, sessionId: string, context: CapturedExecutionContext): Promise<AppserviceSelection | undefined> {
+async function probeRuntimeContext(target: TargetInfo, sessionId: string, context: CapturedExecutionContext, background: boolean): Promise<AppserviceSelection | undefined> {
   try {
     const result = await cdp.send(
       "Runtime.evaluate",
@@ -283,10 +354,11 @@ async function probeRuntimeContext(target: TargetInfo, sessionId: string, contex
             hasWxRequest: typeof wx !== "undefined" && typeof wx.request === "function",
             hasRequire: typeof require === "function",
             hasGetCurrentPages: typeof getCurrentPages === "function",
-            hasApp: typeof getApp === "function",
-            hasVuexStore: false,
-            windowKeys: typeof globalThis === "object" ? Object.keys(globalThis).filter(k => /wx|store|vue|app|route|config|request/i.test(k)).slice(0, 50) : []
+            hasApp: typeof getApp === "function"
           };
+          if (${background}) return out;
+          out.windowKeys = typeof globalThis === "object" ? Object.keys(globalThis).filter(k => /wx|store|vue|app|route|config|request/i.test(k)).slice(0, 50) : [];
+          out.hasVuexStore = false;
           try {
             const store = typeof require === "function" ? require("store/index.js")?.store : null;
             out.hasVuexStore = !!(store && store.state && store.commit);
@@ -294,7 +366,7 @@ async function probeRuntimeContext(target: TargetInfo, sessionId: string, contex
           return out;
         })()`
       },
-      DEFAULT_MAX_LENGTH,
+      PROBE_TIMEOUT_MS,
       sessionId
     );
     const probe = remoteObjectValue<JsonObject>(result);
@@ -309,34 +381,63 @@ async function probeRuntimeContext(target: TargetInfo, sessionId: string, contex
   }
 }
 
-async function selectAppserviceContext(force = false): Promise<AppserviceSelection> {
+async function selectAppserviceContext(force = false, background = false): Promise<AppserviceSelection> {
   requireCdpConnected();
-  if (!force && selectedAppservice && cdp.getRuntimeContexts().some(context => context.id === selectedAppservice!.contextId && context.sessionId === selectedAppservice!.sessionId)) {
-    return selectedAppservice;
-  }
+  if (selection) return selection;
+  if (!force && selectedAppservice) return selectedAppservice;
+  clearTimeout(retryTimer);
+  const epoch = generation;
+  selection = discoverAppservice(epoch, background).finally(() => {
+    if (epoch !== generation) return;
+    selection = undefined;
+    probing = false;
+    scheduleSelection(RETRY_MS);
+  });
+  return selection;
+}
 
-  const targets = (await getTargets()).sort((a, b) => scoreTarget(b) - scoreTarget(a));
+async function discoverAppservice(epoch: number, background: boolean): Promise<AppserviceSelection> {
+  // The proxy accepts the socket before a mini program exists. It queues commands
+  // until one opens, so keep a single outstanding query and discard a stalled socket.
+  let targets: TargetInfo[];
+  try {
+    targets = await getTargets(background ? 60_000 : undefined);
+  } catch (error) {
+    if (autoUrl && epoch === generation && error instanceof CdpTimeoutError) cdp.close();
+    throw error;
+  }
+  if (epoch !== generation) throw new Error("CDP connection changed");
+  probing = targets.length > 0;
+  targets.sort((a, b) => scoreTarget(b) - scoreTarget(a));
   const candidates: AppserviceSelection[] = [];
 
-  for (const target of targets) {
+  async function inspect(target: TargetInfo) {
     try {
       const sessionId = await attachToTarget(target.targetId);
-      await cdp.send("Runtime.enable", {}, DEFAULT_MAX_LENGTH, sessionId).catch(() => ({}));
+      if (epoch !== generation) return;
+      await cdp.send("Runtime.enable", {}, PROBE_TIMEOUT_MS, sessionId).catch(() => ({}));
       await sleep(250);
       const contexts = cdp.getRuntimeContexts().filter(context => context.sessionId === sessionId);
       for (const context of contexts) {
-        const candidate = await probeRuntimeContext(target, sessionId, context);
+        if (epoch !== generation) return;
+        const candidate = await probeRuntimeContext(target, sessionId, context, background);
         if (candidate) {
           candidates.push(candidate);
         }
       }
     } catch {
-      continue;
+      // A target can disappear while the page is opening.
     }
   }
 
-  candidates.sort((a, b) => b.score - a.score);
-  const selected = candidates[0];
+  // Bound parallel attachments while keeping slow workers from blocking every page.
+  for (let i = 0; i < targets.length && epoch === generation; i += 4) {
+    await Promise.all(targets.slice(i, i + 4).map(inspect));
+  }
+  if (epoch !== generation) throw new Error("CDP connection changed");
+  const live = cdp.getRuntimeContexts();
+  candidates.sort((a, b) => b.score - a.score || targets.indexOf(a.targetInfo) - targets.indexOf(b.targetInfo));
+  const selected = candidates.find(item => live.includes(item.context));
   if (!selected) {
     throw new Error("No appservice-like Runtime execution context found. Try opening the mini program page first.");
   }
@@ -1901,21 +2002,16 @@ function securityNotesMarkdown(pageInfo: unknown, inventory: ReturnType<typeof s
 
 function registerTools(server: McpServer): void {
   server.registerTool("wmpf_start", {
-    description: "PRIMARY WMPF ENTRYPOINT. Call this first whenever the user mentions wmpf, wmpf-mcp, WMPFDebugger, WeChat mini-program debugging, reverse engineering, or authorized mini-program security assessment. It connects CDP, selects appservice, installs passive request hooks, and returns next-step guidance.",
+    description: "Run after the mini program opens to connect CDP, select appservice and optionally enable request hooks and a snapshot. WeBridge Workers already select appservice automatically.",
     inputSchema: {
-      wsUrl: z.string().url().optional().default(DEFAULT_CDP_WS_URL),
+      wsUrl: z.string().url().optional().default(defaultUrl),
       enableHooks: z.boolean().optional().default(true),
       captureSnapshot: z.boolean().optional().default(true),
       forceContextSelect: z.boolean().optional().default(false)
     }
   }, async ({ wsUrl, enableHooks, captureSnapshot, forceContextSelect }) =>
     safeTool(async () => {
-      const wasConnected = cdp.isConnected();
-      const connection = await cdp.connect(wsUrl);
-      if (!wasConnected) {
-        selectedAppservice = undefined;
-        attachedTargets.clear();
-      }
+      const connection = await connectBridge(wsUrl);
 
       const runtime = await cdp.enableRuntime().then(
         result => ({ ok: true, result }),
@@ -1970,18 +2066,17 @@ function registerTools(server: McpServer): void {
       mcp: "running",
       primaryEntrypoint: "wmpf_start",
       cdpConnected: cdp.isConnected(),
+      appserviceState: appserviceState(),
       appserviceSelected: selectedAppservice ?? null,
-      defaultCdpUrl: DEFAULT_CDP_WS_URL,
+      defaultCdpUrl: defaultUrl,
       recentRequestsCount: cdp.getRecentRequestsCount(),
       recentConsoleCount: cdp.getRecentConsoleCount()
     }))
   );
 
-  server.registerTool("connect_wmpf", { description: "Connect to local WMPFDebugger CDP WebSocket.", inputSchema: { wsUrl: z.string().url().optional().default(DEFAULT_CDP_WS_URL) } }, async ({ wsUrl }) =>
+  server.registerTool("connect_wmpf", { description: "Connect to local WMPFDebugger CDP WebSocket.", inputSchema: { wsUrl: z.string().url().optional().default(defaultUrl) } }, async ({ wsUrl }) =>
     safeTool(async () => {
-      const connection = await cdp.connect(wsUrl);
-      selectedAppservice = undefined;
-      attachedTargets.clear();
+      const connection = await connectBridge(wsUrl);
       const runtime = await cdp.enableRuntime().then(result => ({ ok: true, result }), error => ({ ok: false, error: errorMessage(error) }));
       const network = await cdp.enableNetwork().then(result => ({ ok: true, result }), error => ({ ok: false, error: errorMessage(error) }));
       return { ok: true, ...connection, runtime, network };
@@ -2516,7 +2611,8 @@ app.delete("/mcp", async (req, res) => {
 const httpServer = app.listen(MCP_PORT, MCP_HOST, () => {
   console.log(`wmpf-mcp-bridge listening on ${MCP_HOST}`);
   console.log(`MCP URL: ${mcpUrlForDisplay()}`);
-  console.log(`Default CDP WebSocket: ${DEFAULT_CDP_WS_URL}`);
+  console.log(`Default CDP WebSocket: ${defaultUrl}`);
+  scheduleSelection(0);
 }).on("error", error => {
   console.error("Failed to start wmpf-mcp-bridge:", error);
   process.exit(1);
@@ -2524,6 +2620,8 @@ const httpServer = app.listen(MCP_PORT, MCP_HOST, () => {
 
 async function shutdown() {
   console.log("Shutting down wmpf-mcp-bridge...");
+  stopping = true;
+  clearTimeout(retryTimer);
   httpServer.close();
   cdp.close();
   for (const sessionId of Object.keys(transports)) {

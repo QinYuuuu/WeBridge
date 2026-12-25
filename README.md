@@ -201,7 +201,7 @@ Use the platform's Streamable HTTP MCP endpoint: `http://127.0.0.1:3780/mcp`. Re
 
 1. Start an instance, sign in and open a Mini Program in WeChat.
 2. Ask the agent to call `list_instances` and select the intended instance ID.
-3. Refresh the client's tool list after an instance starts. Worker tools retain their original names and arguments, with a required `instance_id` for routing. Call `wmpf_start` for that instance to connect its debugger.
+3. Refresh the client's tool list after an instance starts. The Worker connects automatically and selects AppService when you open a mini program in WeChat. Call `wmpf_status` with `instance_id` and wait for `appservice_state=READY`. Call `wmpf_start` if you need request hooks.
 
 The platform always exposes `list_instances`, `get_instance` and `wmpf_status`; additional tools are discovered from reachable running Workers. The platform endpoint requires no token. The control center uses each instance's saved credentials when forwarding requests. Direct Worker MCP access requires that Worker's token. See the [MCP guide](docs/wmpf-debugger.zh-CN.md#平台-mcp) for direct connections and debugging details.
 
