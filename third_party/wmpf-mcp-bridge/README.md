@@ -2,7 +2,7 @@
 
 本项目是一个本地 Streamable HTTP MCP Server，用于把 WMPFDebugger 暴露的裸 Chrome DevTools Protocol WebSocket 包装成 MCP 工具，辅助 Codex / Cursor / VS Code Agent 对已授权调试的微信小程序进行安全评估、证据采集和报告整理。
 
-调试后端使用独立的 `WMPFDebugger`（当前环境为 `D:\pentest\tools\WMPFDebugger`）。本项目现有 **72 个 MCP 工具**，已接入路由导航、云函数审计、wxapkg 解密解包、敏感信息扫描和跳过调试暂停。运行时工具共用 bridge 的 CDP 连接与 appservice context，不需要启动 `WMPFDebugger-MCP` 的 GUI 或 MCP 服务。
+调试后端使用独立的 `WMPFDebugger`。运行时工具共用 bridge 的 CDP 连接，可按 AppID 选择小程序的页面和 AppService 会话，不需要启动 `WMPFDebugger-MCP` 的 GUI 或 MCP 服务。
 
 ## 使用边界
 
@@ -103,7 +103,9 @@ MCP 初始化响应包含 server-wide `instructions`。Codex 看到 `wmpf`、`wm
 - `wmpf_start`：首选单入口。遇到 wmpf 相关任务时优先调用，自动连接、选择 appservice、安装 hook，并返回下一步建议。
 - `status`：查看 MCP 和 CDP 连接状态。
 - `connect_wmpf`：连接本机 WMPFDebugger CDP WebSocket，并启用 Runtime/Network。
-- `select_appservice_context`：自动枚举 Target、flatten attach，并选择包含 `wx.request` / `require` / `getCurrentPages` 的 appservice Runtime context。
+- `list_miniapps` 返回已打开的小程序页面、AppID、标题、就绪状态和默认选择。
+- `select_miniapp` 将指定 `app_id` 固定为所有客户端共享的默认目标。传 `{"app_id":null}` 恢复自动选择。并发调用时建议在支持的工具上直接传 `app_id`，例如 `miniapp_get_routes({"app_id":"wx1234567890abcdef"})`，这不会更改默认目标。
+- `select_appservice_context` 探测小程序页面的各个执行上下文，优先选择提供 `wx.request` 的 AppService。支持用 `app_id` 单独查询。
 - `cdp_call`：调用任意 CDP 方法，支持传入 flatten `sessionId`。
 - `cdp_call_target`：对指定 `targetId` 自动 `Target.attachToTarget({ flatten: true })` 后在子 session 中调用 CDP。
 - `runtime_eval`：在当前 Runtime 执行 JS。
@@ -186,7 +188,7 @@ CDP 请求按 `(sessionId, requestId)` 区分，根会话与各子会话独立�
 - `miniapp_redirect_guard`：`action` 为 `enable`、`disable`、`status` 或 `clear`，阻止应用自身调用 `redirectTo` / `reLaunch` 并记录被阻止的跳转。回调方式触发 `fail` / `complete`；无回调方式返回 rejected Promise，供 `.catch` 或 `try/catch` 处理。记录按 `limit` 返回，默认 100 条、最多 300 条，直接返回已采集字段，不做脱敏。bridge 的主动导航会绕过自己的保护。`status` 校验包装函数是否仍安装，`methods` 为实际生效的方法，`missingMethods` 列出失效的方法；方法或 `wx` 对象被替换后，再次 `enable` 会修复拦截。停用时仅恢复仍由 bridge 管理的方法，避免覆盖其他脚本的修改；appservice 重建后需重新启用。
 - `miniapp_auto_visit`：预览或遍历路由。默认最多 10 个页面、间隔 1000ms，默认 `dryRun=true`。实际遍历需 `dryRun=false` 和 `requireConfirm=true`，约 25 秒后停止开始新的导航并返回已处理结果。遍历绑定启动时的 session/context，不会自动切换到其他小程序；上下文丢失、导航结果未知或 Runtime 错误会结束当前任务。
 - `miniapp_visit_status`：读取当前或最近一次遍历的任务 ID、进度、逐页结果和停止原因。
-- `miniapp_stop_visit`：请求停止遍历并立即结束等待间隔；已经发出的导航等待结果后停止。整个 bridge 同时只运行一个遍历任务，多个 MCP 会话共享其状态。
+- `miniapp_stop_visit` 请求停止指定小程序的遍历并立即结束等待间隔。已经发出的导航等待结果后停止。每个小程序会话同时只运行一个遍历任务。
 
 示例调用参数：
 

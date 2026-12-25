@@ -59,8 +59,8 @@ export class WmpfCdpClient {
   private ws?: WebSocket;
   private nextId = 1;
   private readonly pending = new Map<number, PendingRequest>();
-  private readonly recentRequests: CapturedCdpEvent[] = [];
-  private readonly recentConsole: CapturedCdpEvent[] = [];
+  private readonly recentRequests = new Map<string | undefined, CapturedCdpEvent[]>();
+  private readonly recentConsole = new Map<string | undefined, CapturedCdpEvent[]>();
   private readonly runtimeContexts: CapturedExecutionContext[] = [];
   private readonly scripts: CapturedScript[] = [];
   private readonly detachedSessions = new Set<string>();
@@ -163,12 +163,18 @@ export class WmpfCdpClient {
     return this.send("Network.enable");
   }
 
-  getRecentRequests(limit = 50): CapturedCdpEvent[] {
-    return this.recentRequests.slice(-this.normalizeLimit(limit));
+  getRecentRequests(limit = 50, sessionId?: string): CapturedCdpEvent[] {
+    return this.recentRequests.get(sessionId)?.slice(-this.normalizeLimit(limit)) ?? [];
   }
 
-  getRecentConsole(limit = 50): CapturedCdpEvent[] {
-    return this.recentConsole.slice(-this.normalizeLimit(limit));
+  getRecentConsole(limit = 50, sessionId?: string): CapturedCdpEvent[] {
+    return this.recentConsole.get(sessionId)?.slice(-this.normalizeLimit(limit)) ?? [];
+  }
+
+  private recordEvent(buffers: Map<string | undefined, CapturedCdpEvent[]>, event: CapturedCdpEvent) {
+    const events = buffers.get(event.sessionId) ?? [];
+    this.pushLimited(events, event);
+    buffers.set(event.sessionId, events);
   }
 
   getRuntimeContexts(): CapturedExecutionContext[] {
@@ -194,17 +200,17 @@ export class WmpfCdpClient {
   private clearCapturedState(): void {
     this.runtimeContexts.length = 0;
     this.scripts.length = 0;
-    this.recentRequests.length = 0;
-    this.recentConsole.length = 0;
+    this.recentRequests.clear();
+    this.recentConsole.clear();
     this.detachedSessions.clear();
   }
 
-  getRecentRequestsCount(): number {
-    return this.recentRequests.length;
+  getRecentRequestsCount(sessionId?: string): number {
+    return this.recentRequests.get(sessionId)?.length ?? 0;
   }
 
-  getRecentConsoleCount(): number {
-    return this.recentConsole.length;
+  getRecentConsoleCount(sessionId?: string): number {
+    return this.recentConsole.get(sessionId)?.length ?? 0;
   }
 
   isConnected(): boolean {
@@ -319,7 +325,11 @@ export class WmpfCdpClient {
     if (method === "Runtime.executionContextDestroyed" || method === "Runtime.executionContextsCleared" || method === "Target.detachedFromTarget") {
       const detached = method === "Target.detachedFromTarget" ? String(params.sessionId || "") : undefined;
       const scope = detached ?? sessionId;
-      if (detached) this.detachedSessions.add(detached);
+      if (detached) {
+        this.detachedSessions.add(detached);
+        this.recentRequests.delete(detached);
+        this.recentConsole.delete(detached);
+      }
       for (let i = this.runtimeContexts.length - 1; i >= 0; i--) {
         const context = this.runtimeContexts[i];
         if (context.sessionId === scope && (method !== "Runtime.executionContextDestroyed" || context.id === params.executionContextId)) this.runtimeContexts.splice(i, 1);
@@ -344,12 +354,12 @@ export class WmpfCdpClient {
       method === "Network.responseReceived" ||
       method === "Network.loadingFinished"
     ) {
-      this.pushLimited(this.recentRequests, event);
+      this.recordEvent(this.recentRequests, event);
       return;
     }
 
     if (method === "Runtime.consoleAPICalled" || method === "Runtime.exceptionThrown") {
-      this.pushLimited(this.recentConsole, event);
+      this.recordEvent(this.recentConsole, event);
     }
   }
 

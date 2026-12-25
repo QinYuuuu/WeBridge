@@ -95,6 +95,18 @@ func callPlatform(t *testing.T, h http.Handler, name string, args any, fail bool
 	return response.Result.Data
 }
 
+func TestPlatformMCPSelectedMiniapp(t *testing.T) {
+	item, _ := testBridge(t, "a", true, func(s *mcp.Server) {
+		s.AddTool(&mcp.Tool{Name: "status", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			const body = `{"ok":true,"cdpConnected":true,"appserviceSelected":{},"appserviceState":"READY","selected_app_id":"wxTest","pinned_app_id":"wxTest"}`
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: body}}}, nil
+		})
+	})
+	out := callPlatform(t, handler.NewPlatformMCP(fleet{"a": item}), "wmpf_status", map[string]string{"instance_id": "a"}, false)
+	require.Equal(t, "wxTest", out["selected_app_id"])
+	require.Equal(t, "wxTest", out["pinned_app_id"])
+}
+
 func TestPlatformMCPRouting(t *testing.T) {
 	a, deletedA := testBridge(t, "a", true)
 	b, deletedB := testBridge(t, "b", false)

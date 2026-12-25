@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -7,6 +8,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { CapturedExecutionContext, CdpTimeoutError, DEFAULT_CDP_WS_URL, WmpfCdpClient } from "./cdp.js";
+import { appIdSchema, appTools, type RegisterAppTool } from "./app-tools.js";
 import { registerFeatureTools } from "./feature-tools.js";
 import { apiIdentity, cdpRequestIdentity, findRequest, resolveCdpRequestAddress, uniqueRequests } from "./request-utils.js";
 import { cloudHookExpression, routesExpression } from "./runtime-tools.js";
@@ -16,8 +18,10 @@ const DEFAULT_MCP_PORT = 43_827;
 const DEFAULT_MAX_LENGTH = 20_000;
 const PROBE_TIMEOUT_MS = 3000;
 const RETRY_MS = 2000;
+const RUNTIME_REFRESH_INTERVAL_MS = 15_000;
 const DEFAULT_MCP_TOKEN = "wmpf-local-token";
 const MCP_SERVER_INSTRUCTIONS = [
+  "Use list_miniapps to see open mini programs. Pass app_id for a single call or select_miniapp to change the shared default.",
   "Check status first. WeBridge Workers automatically select appservice when a mini program opens. Use wmpf_start after the page opens for manual setup or request hooks. Local file tools do not need CDP.",
   "Use runtime_eval_appservice for wx, require, getCurrentPages, getApp, and Vuex/store access. Use runtime_eval only for page DOM/window work. Use get_recent_requests, get_all_requests, and get_api_inventory for traffic analysis.",
   "Use miniapp_get_routes/miniapp_navigate for mini program routes, cloud_start_hook/cloud_get_calls for cloud audit, and wxapkg_list_packages/wxapkg_decrypt/scan_directory/scan_wxapkg for local package and source analysis. Local file tools do not require CDP. Bulk route visits and cloud invocation default to dry-run.",
@@ -42,8 +46,12 @@ let generation = 0;
 let selection: Promise<AppserviceSelection> | undefined;
 let probing = false;
 const attachedTargets = new Map<string, string>();
+const runtimeRefreshes = new Map<string, number>();
 let selectedAppservice: AppserviceSelection | undefined;
-let lastAggregationErrors: JsonObject[] = [];
+let pinnedAppId: string | undefined;
+const appCalls = new AsyncLocalStorage<{ selected?: AppserviceSelection; errors: JsonObject[] }>();
+const frameCache = new Map<string, AppserviceSelection>();
+const inspections = new Map<string, Promise<AppserviceSelection | undefined>>();
 
 type JsonObject = Record<string, unknown>;
 type RequestSource = "cdp" | "wx" | "fetch" | "xhr";
@@ -153,8 +161,33 @@ function clampLimit(value: number | undefined, defaultValue: number, maxValue: n
   return Math.max(1, Math.min(maxValue, Math.floor(value)));
 }
 
+// A tool may await several CDP calls. Keep its session and diagnostics stable
+// even when another MCP client changes the default while those calls run.
+async function runForApp<T>(id: string | undefined, force: boolean, run: () => Promise<T>) {
+  try {
+    const appId = id ?? pinnedAppId;
+    const selected = appId ? await findApp(appId, force) : (force ? undefined : selectedAppservice);
+    return await appCalls.run({ selected, errors: [] }, run);
+  } catch (error) {
+    return { ...errorTextResult(errorMessage(error)), isError: true };
+  }
+}
+
+function pageSession() {
+  const selected = appCalls.getStore()?.selected;
+  if (selected && !liveSelection(selected)) throw new Error("Mini program context was closed");
+  return selected && isMiniappFrame(selected.targetInfo) ? selected.sessionId : undefined;
+}
+
+function aggregationErrors() {
+  return appCalls.getStore()!.errors;
+}
+
 async function safeTool<T>(handler: () => Promise<T> | T) {
   try {
+    if (!appCalls.getStore()) {
+      return await appCalls.run({ selected: selectedAppservice, errors: [] }, async () => textResult(await handler()));
+    }
     return textResult(await handler());
   } catch (error) {
     return errorTextResult(errorMessage(error));
@@ -174,6 +207,7 @@ async function evalJson<T = unknown>(
   requireCdpConnected();
 
   const result = await cdp.eval(expression, {
+    sessionId: pageSession(),
     returnByValue: options.returnByValue ?? true,
     awaitPromise: options.awaitPromise ?? true
   });
@@ -270,6 +304,9 @@ function scheduleSelection(delay: number) {
 cdp.onEvent("Bridge.disconnected", () => {
   generation++;
   attachedTargets.clear();
+  frameCache.clear();
+  inspections.clear();
+  runtimeRefreshes.clear();
   selectedAppservice = undefined;
   selection = undefined;
   probing = false;
@@ -278,13 +315,22 @@ cdp.onEvent("Bridge.disconnected", () => {
 
 for (const method of ["Runtime.executionContextDestroyed", "Runtime.executionContextsCleared", "Target.detachedFromTarget"]) {
   cdp.onEvent(method, () => {
-    if (selectedAppservice && !cdp.getRuntimeContexts().includes(selectedAppservice.context)) {
+    for (const [id, item] of frameCache) {
+      if (!liveSelection(item)) frameCache.delete(id);
+    }
+    if (selectedAppservice && !liveSelection(selectedAppservice)) {
       selectedAppservice = undefined;
       scheduleSelection(250);
     }
   });
 }
 cdp.onEvent("Runtime.executionContextCreated", () => scheduleSelection(100));
+cdp.onEvent("Target.detachedFromTarget", ({ params }) => {
+  runtimeRefreshes.delete(String(params.sessionId));
+  for (const [id, session] of attachedTargets) {
+    if (session === params.sessionId) attachedTargets.delete(id);
+  }
+});
 
 async function attachToTarget(targetId: string): Promise<string> {
   const existing = attachedTargets.get(targetId);
@@ -308,7 +354,7 @@ async function getTargets(timeoutMs?: number): Promise<TargetInfo[]> {
   requireCdpConnected();
   const result = await cdp.send("Target.getTargets", {}, timeoutMs);
   const targetInfos = Array.isArray(result.targetInfos) ? result.targetInfos : [];
-  return targetInfos
+  const targets = targetInfos
     .filter(isRecord)
     .map(item => ({
       targetId: String(item.targetId ?? ""),
@@ -318,6 +364,15 @@ async function getTargets(timeoutMs?: number): Promise<TargetInfo[]> {
       attached: typeof item.attached === "boolean" ? item.attached : undefined
     }))
     .filter(item => item.targetId);
+
+  // Some proxies drop detach events. Never reuse a vanished frame as the default.
+  if (selectedAppservice && isMiniappFrame(selectedAppservice.targetInfo) &&
+      !targets.some(t => t.targetId === selectedAppservice?.targetId && frameAppId(t) === frameAppId(selectedAppservice.targetInfo))) {
+    frameCache.delete(selectedAppservice.targetId);
+    selectedAppservice = undefined;
+    scheduleSelection(250);
+  }
+  return targets;
 }
 
 function scoreTarget(target: TargetInfo): number {
@@ -327,6 +382,10 @@ function scoreTarget(target: TargetInfo): number {
   if (/app|wx|miniprogram|miniapp/.test(text)) score += 3;
   if (target.type && !["page", "iframe"].includes(target.type)) score += 2;
   return score;
+}
+
+function isMiniappFrame(target: TargetInfo): boolean {
+  return target.type === "page" && /^https:\/\/servicewechat\.com\/([^/?#]+\/)*page-frame\.html(?:[?#]|$)/i.test(target.url ?? "");
 }
 
 function scoreProbe(probe: JsonObject): number {
@@ -356,6 +415,11 @@ async function probeRuntimeContext(target: TargetInfo, sessionId: string, contex
             hasGetCurrentPages: typeof getCurrentPages === "function",
             hasApp: typeof getApp === "function"
           };
+          try {
+            const config = globalThis.__wxConfig;
+            out.appId = config?.accountInfo?.appId || config?.appid || config?.appId;
+            out.title = config?.appname || config?.accountInfo?.appAccount?.nickname || config?.global?.window?.navigationBarTitleText;
+          } catch {}
           if (${background}) return out;
           out.windowKeys = typeof globalThis === "object" ? Object.keys(globalThis).filter(k => /wx|store|vue|app|route|config|request/i.test(k)).slice(0, 50) : [];
           out.hasVuexStore = false;
@@ -371,6 +435,8 @@ async function probeRuntimeContext(target: TargetInfo, sessionId: string, contex
     );
     const probe = remoteObjectValue<JsonObject>(result);
     const score = scoreTarget(target) + scoreProbe(probe);
+    const expected = frameAppId(target);
+    if (expected && probe.appId && probe.appId !== expected) return undefined;
     if (score <= 0 || probe.hasWxRequest !== true) {
       return undefined;
     }
@@ -381,13 +447,117 @@ async function probeRuntimeContext(target: TargetInfo, sessionId: string, contex
   }
 }
 
+function frameAppId(target: TargetInfo): string | undefined {
+  if (!isMiniappFrame(target)) return undefined;
+  return /^https:\/\/servicewechat\.com\/(wx[a-z0-9]+)\//i.exec(target.url!)?.[1];
+}
+
+function selectionId(item?: AppserviceSelection) {
+  return item && (frameAppId(item.targetInfo) || (typeof item.probe.appId === "string" ? item.probe.appId : undefined));
+}
+
+function liveSelection(item?: AppserviceSelection): item is AppserviceSelection {
+  return !!item && cdp.getRuntimeContexts().includes(item.context);
+}
+
+async function inspectTarget(target: TargetInfo, background: boolean, force = false) {
+  const id = target.targetId;
+  const epoch = generation;
+  const cached = frameCache.get(id);
+  if (!force && liveSelection(cached) && selectionId(cached) === frameAppId(target)) return cached;
+  const pending = inspections.get(id);
+  if (pending) return pending;
+
+  async function probeSession(sessionId: string) {
+    await cdp.send("Runtime.enable", {}, PROBE_TIMEOUT_MS, sessionId).catch(() => ({}));
+    await sleep(250);
+    const candidates: AppserviceSelection[] = [];
+    for (const context of cdp.getRuntimeContexts()) {
+      if (epoch !== generation) return;
+      if (context.sessionId !== sessionId) continue;
+      const candidate = await probeRuntimeContext(target, sessionId, context, background);
+      if (candidate) candidates.push(candidate);
+    }
+    return candidates.sort((a, b) => b.score - a.score).find(liveSelection);
+  }
+
+  async function inspect() {
+    const sessionId = await attachToTarget(id);
+    if (epoch !== generation) return;
+    let result = await probeSession(sessionId);
+    if (epoch !== generation || cdp.isSessionDetached(sessionId)) return;
+    // Runtime.enable alone does not replay missing context creation events.
+    const now = Date.now();
+    if (!result && isMiniappFrame(target) && selectedAppservice?.sessionId !== sessionId &&
+        now - (runtimeRefreshes.get(sessionId) ?? 0) >= RUNTIME_REFRESH_INTERVAL_MS) {
+      runtimeRefreshes.set(sessionId, now);
+      await cdp.send("Runtime.disable", {}, PROBE_TIMEOUT_MS, sessionId).catch(() => {});
+      if (epoch !== generation || cdp.isSessionDetached(sessionId)) return;
+      result = await probeSession(sessionId);
+    }
+    if (epoch !== generation) return;
+    if (result && frameAppId(target)) {
+      frameCache.set(id, result);
+      if (selectedAppservice?.targetId === id) selectedAppservice = result;
+    } else {
+      frameCache.delete(id);
+    }
+    return result;
+  }
+
+  const task = inspect().catch(() => undefined).finally(() => {
+    if (epoch === generation) inspections.delete(id);
+  });
+  inspections.set(id, task);
+  return task;
+}
+
+async function findApp(appId: string, force = false, targets?: TargetInfo[]) {
+  const frames = (targets ?? await getTargets()).filter(target => frameAppId(target) === appId);
+  if (!frames.length) throw new Error("Mini program is not open: " + appId);
+  if (frames.length > 1) throw new Error("Multiple page targets for app_id: " + appId);
+  const item = await inspectTarget(frames[0], true, force);
+  if (!liveSelection(item) || selectionId(item) !== appId) throw new Error("AppService is not ready: " + appId);
+  return item;
+}
+
+async function listMiniapps() {
+  const frames = (await getTargets()).filter(frameAppId);
+  const items = await Promise.all(frames.map(async target => {
+    const item = await inspectTarget(target, true);
+    return {
+      app_id: frameAppId(target), title: item?.probe.title || target.title || "",
+      targetId: target.targetId, sessionId: item?.sessionId, contextId: item?.contextId,
+      state: liveSelection(item) ? "READY" : "WAITING_MINIAPP",
+      selected: selectedAppservice?.targetId === target.targetId
+    };
+  }));
+  return { ok: true, selected_app_id: selectionId(selectedAppservice) ?? null, pinned_app_id: pinnedAppId ?? null, items };
+}
+
 async function selectAppserviceContext(force = false, background = false): Promise<AppserviceSelection> {
   requireCdpConnected();
+  const call = background ? undefined : appCalls.getStore();
+  if (call?.selected) {
+    if (!liveSelection(call.selected)) throw new Error("Mini program context was closed");
+    return call.selected;
+  }
+  const item = await defaultAppservice(force, background);
+  if (call) call.selected = item;
+  return item;
+}
+
+async function defaultAppservice(force: boolean, background: boolean): Promise<AppserviceSelection> {
+  if (!force && liveSelection(selectedAppservice)) return selectedAppservice;
   if (selection) return selection;
-  if (!force && selectedAppservice) return selectedAppservice;
   clearTimeout(retryTimer);
   const epoch = generation;
-  selection = discoverAppservice(epoch, background).finally(() => {
+  const pin = pinnedAppId;
+  selection = discoverAppservice(epoch, background, pin, force).then(item => {
+    if (epoch !== generation || pin !== pinnedAppId) throw new Error("Default mini program changed");
+    selectedAppservice = item;
+    return item;
+  }).finally(() => {
     if (epoch !== generation) return;
     selection = undefined;
     probing = false;
@@ -396,9 +566,8 @@ async function selectAppserviceContext(force = false, background = false): Promi
   return selection;
 }
 
-async function discoverAppservice(epoch: number, background: boolean): Promise<AppserviceSelection> {
-  // The proxy accepts the socket before a mini program exists. It queues commands
-  // until one opens, so keep a single outstanding query and discard a stalled socket.
+async function discoverAppservice(epoch: number, background: boolean, pin?: string, force = false): Promise<AppserviceSelection> {
+  // The proxy queues the first command until a mini program opens.
   let targets: TargetInfo[];
   try {
     targets = await getTargets(background ? 60_000 : undefined);
@@ -408,42 +577,20 @@ async function discoverAppservice(epoch: number, background: boolean): Promise<A
   }
   if (epoch !== generation) throw new Error("CDP connection changed");
   probing = targets.length > 0;
+  if (pin) return findApp(pin, force, targets);
   targets.sort((a, b) => scoreTarget(b) - scoreTarget(a));
-  const candidates: AppserviceSelection[] = [];
-
-  async function inspect(target: TargetInfo) {
-    try {
-      const sessionId = await attachToTarget(target.targetId);
-      if (epoch !== generation) return;
-      await cdp.send("Runtime.enable", {}, PROBE_TIMEOUT_MS, sessionId).catch(() => ({}));
-      await sleep(250);
-      const contexts = cdp.getRuntimeContexts().filter(context => context.sessionId === sessionId);
-      for (const context of contexts) {
-        if (epoch !== generation) return;
-        const candidate = await probeRuntimeContext(target, sessionId, context, background);
-        if (candidate) {
-          candidates.push(candidate);
-        }
-      }
-    } catch {
-      // A target can disappear while the page is opening.
+  // Prefer page-frame contexts over unrelated and potentially stalled workers.
+  for (const group of [targets.filter(isMiniappFrame), targets.filter(target => !isMiniappFrame(target))]) {
+    const candidates: AppserviceSelection[] = [];
+    for (let i = 0; i < group.length && epoch === generation; i += 4) {
+      const batch = await Promise.all(group.slice(i, i + 4).map(target => inspectTarget(target, background, force)));
+      candidates.push(...batch.filter(liveSelection));
     }
+    if (epoch !== generation) throw new Error("CDP connection changed");
+    const selected = candidates.sort((a, b) => b.score - a.score).find(liveSelection);
+    if (selected) return selected;
   }
-
-  // Bound parallel attachments while keeping slow workers from blocking every page.
-  for (let i = 0; i < targets.length && epoch === generation; i += 4) {
-    await Promise.all(targets.slice(i, i + 4).map(inspect));
-  }
-  if (epoch !== generation) throw new Error("CDP connection changed");
-  const live = cdp.getRuntimeContexts();
-  candidates.sort((a, b) => b.score - a.score || targets.indexOf(a.targetInfo) - targets.indexOf(b.targetInfo));
-  const selected = candidates.find(item => live.includes(item.context));
-  if (!selected) {
-    throw new Error("No appservice-like Runtime execution context found. Try opening the mini program page first.");
-  }
-
-  selectedAppservice = selected;
-  return selected;
+  throw new Error("No appservice-like Runtime execution context found. Try opening the mini program page first.");
 }
 
 async function evalInAppservice<T = unknown>(expression: string, forceSelect = false): Promise<T> {
@@ -682,7 +829,7 @@ function normalizeMethod(value: unknown): string {
 function buildCdpRequests(redact = true): NormalizedRequest[] {
   const grouped = new Map<string, NormalizedRequest>();
 
-  for (const event of cdp.getRecentRequests(300)) {
+  for (const event of cdp.getRecentRequests(300, pageSession())) {
     try {
       const params = event.params as JsonObject;
       const requestId = String(params.requestId ?? params.loaderId ?? crypto.randomUUID());
@@ -822,14 +969,12 @@ function normalizeHttpRequest(item: JsonObject, redact = true): NormalizedReques
 }
 
 function recordAggregationError(source: string, error: unknown, raw?: unknown): void {
-  lastAggregationErrors.push({
+  aggregationErrors().push({
     source,
     error: errorMessage(error),
     rawPreview: raw === undefined ? undefined : toPreview(raw, 1_000)
   });
-  if (lastAggregationErrors.length > 100) {
-    lastAggregationErrors = lastAggregationErrors.slice(-100);
-  }
+  if (aggregationErrors().length > 100) aggregationErrors().shift();
 }
 
 function safeNormalizeRequests<T>(
@@ -908,7 +1053,7 @@ function compactRequest(req: NormalizedRequest): JsonObject {
 }
 
 async function getAllRequestsInternal(filters: RequestFilters = {}, redact = true): Promise<NormalizedRequest[]> {
-  lastAggregationErrors = [];
+  aggregationErrors().length = 0;
   const wxRequests = safeNormalizeRequests("wx.request", await getHookArray("__WMPF_MCP_WX_REQUESTS__", true), item => normalizeWxRequest(item, redact));
   const httpRequests = safeNormalizeRequests("fetch/xhr", await getHookArray("__WMPF_MCP_HTTP_REQUESTS__"), item => normalizeHttpRequest(item, redact));
   const legacyRequests = safeNormalizeRequests("legacy_fetch/xhr", await getHookArray("__WMPF_MCP_REQUESTS__"), item => normalizeHttpRequest(item, redact));
@@ -2000,31 +2145,54 @@ function securityNotesMarkdown(pageInfo: unknown, inventory: ReturnType<typeof s
   ].join("\n");
 }
 
-function registerTools(server: McpServer): void {
+function registerTools(server: McpServer, registerAppTool: RegisterAppTool): void {
+  server.registerTool("list_miniapps", {
+    description: "List open mini program page targets, AppIDs, AppService readiness and the shared default.",
+    inputSchema: {}
+  }, async () => safeTool(listMiniapps));
+
+  server.registerTool("select_miniapp", {
+    description: "Pin the shared default to an open AppID. Pass null to return to automatic selection.",
+    inputSchema: { app_id: appIdSchema.nullable() }
+  }, async ({ app_id }) => safeTool(async () => {
+    if (app_id === null) {
+      pinnedAppId = undefined;
+      selectedAppservice = undefined;
+      scheduleSelection(0);
+      return { ok: true, app_id: null, automatic: true };
+    }
+    const item = await findApp(app_id);
+    pinnedAppId = app_id;
+    selectedAppservice = item;
+    clearTimeout(retryTimer);
+    return { ok: true, app_id, selected: item };
+  }));
+
   server.registerTool("wmpf_start", {
     description: "Run after the mini program opens to connect CDP, select appservice and optionally enable request hooks and a snapshot. WeBridge Workers already select appservice automatically.",
     inputSchema: {
+      app_id: appIdSchema.optional(),
       wsUrl: z.string().url().optional().default(defaultUrl),
       enableHooks: z.boolean().optional().default(true),
       captureSnapshot: z.boolean().optional().default(true),
       forceContextSelect: z.boolean().optional().default(false)
     }
-  }, async ({ wsUrl, enableHooks, captureSnapshot, forceContextSelect }) =>
-    safeTool(async () => {
-      const connection = await connectBridge(wsUrl);
-
-      const runtime = await cdp.enableRuntime().then(
+  }, async ({ app_id, wsUrl, enableHooks, captureSnapshot, forceContextSelect }) => {
+    let connection;
+    try { connection = await connectBridge(wsUrl); }
+    catch (error) { return errorTextResult(errorMessage(error)); }
+    return runForApp(app_id, forceContextSelect, () => safeTool(async () => {
+      const resolved = await selectAppserviceContext(forceContextSelect);
+      // Page sessions already have Runtime enabled by inspectTarget.
+      const runtime = pageSession() ? { ok: true, result: {} } : await cdp.enableRuntime().then(
         result => ({ ok: true, result }),
         error => ({ ok: false, error: errorMessage(error) })
       );
-      const network = await cdp.enableNetwork().then(
+      const network = await cdp.send("Network.enable", {}, undefined, pageSession()).then(
         result => ({ ok: true, result }),
         error => ({ ok: false, error: errorMessage(error) })
       );
-      const appservice = await selectAppserviceContext(forceContextSelect).then(
-        selected => ({ ok: true, selected }),
-        error => ({ ok: false, error: errorMessage(error) })
-      );
+      const appservice = { ok: true, selected: resolved };
 
       let wxHook: JsonObject = { ok: false, skipped: true };
       let httpHook: JsonObject = { ok: false, skipped: true };
@@ -2057,8 +2225,8 @@ function registerTools(server: McpServer): void {
           "generate_security_notes"
         ]
       };
-    })
-  );
+    }));
+  });
 
   server.registerTool("status", { description: "Return MCP bridge status and CDP connection state.", inputSchema: {} }, async () =>
     safeTool(() => ({
@@ -2068,9 +2236,11 @@ function registerTools(server: McpServer): void {
       cdpConnected: cdp.isConnected(),
       appserviceState: appserviceState(),
       appserviceSelected: selectedAppservice ?? null,
+      selected_app_id: selectionId(selectedAppservice) ?? null,
+      pinned_app_id: pinnedAppId ?? null,
       defaultCdpUrl: defaultUrl,
-      recentRequestsCount: cdp.getRecentRequestsCount(),
-      recentConsoleCount: cdp.getRecentConsoleCount()
+      recentRequestsCount: cdp.getRecentRequestsCount(pageSession()),
+      recentConsoleCount: cdp.getRecentConsoleCount(pageSession())
     }))
   );
 
@@ -2083,8 +2253,12 @@ function registerTools(server: McpServer): void {
     })
   );
 
-  server.registerTool("select_appservice_context", { description: "Auto-detect and select the appservice Runtime execution context.", inputSchema: { force: z.boolean().optional().default(false) } }, async ({ force }) =>
-    safeTool(async () => ({ ok: true, selected: await selectAppserviceContext(force), targets: await getTargets(), contexts: cdp.getRuntimeContexts() }))
+  registerAppTool("select_appservice_context", { description: "Auto-detect and select the appservice Runtime execution context.", inputSchema: { force: z.boolean().optional().default(false) } }, async ({ force }) =>
+    safeTool(async () => {
+      const selected = await selectAppserviceContext(force);
+      const contexts = cdp.getRuntimeContexts().filter(c => c.sessionId === selected.sessionId);
+      return { ok: true, selected, targets: await getTargets(), contexts };
+    })
   );
 
   server.registerTool("cdp_call", { description: "Call an arbitrary CDP method. Supports flatten sessionId.", inputSchema: { method: z.string().min(1), params: z.record(z.string(), z.unknown()).optional().default({}), sessionId: z.string().optional() } }, async ({ method, params, sessionId }) =>
@@ -2102,11 +2276,11 @@ function registerTools(server: McpServer): void {
     })
   );
 
-  server.registerTool("runtime_eval", { description: "Evaluate JavaScript in current runtime.", inputSchema: { expression: z.string().min(1), returnByValue: z.boolean().optional().default(true), awaitPromise: z.boolean().optional().default(true) } }, async ({ expression, returnByValue, awaitPromise }) =>
-    safeTool(async () => ({ ok: true, result: await cdp.eval(expression, { returnByValue, awaitPromise }) }))
+  registerAppTool("runtime_eval", { description: "Evaluate JavaScript in current runtime.", inputSchema: { expression: z.string().min(1), returnByValue: z.boolean().optional().default(true), awaitPromise: z.boolean().optional().default(true) } }, async ({ expression, returnByValue, awaitPromise }) =>
+    safeTool(async () => ({ ok: true, result: await cdp.eval(expression, { returnByValue, awaitPromise, sessionId: pageSession() }) }))
   );
 
-  server.registerTool("runtime_eval_appservice", { description: "Evaluate JavaScript in the auto-selected appservice context.", inputSchema: { expression: z.string().min(1), forceSelect: z.boolean().optional().default(false) } }, async ({ expression, forceSelect }) =>
+  registerAppTool("runtime_eval_appservice", { description: "Evaluate JavaScript in the auto-selected appservice context.", inputSchema: { expression: z.string().min(1), forceSelect: z.boolean().optional().default(false) } }, async ({ expression, forceSelect }) =>
     safeTool(async () => {
       const selected = await selectAppserviceContext(forceSelect);
       const result = await cdp.send(
@@ -2119,15 +2293,15 @@ function registerTools(server: McpServer): void {
     })
   );
 
-  server.registerTool("dump_runtime_snapshot", { description: "Capture page runtime snapshot for security assessment context.", inputSchema: { maxLength: z.number().int().positive().optional().default(DEFAULT_MAX_LENGTH) } }, async ({ maxLength }) =>
+  registerAppTool("dump_runtime_snapshot", { description: "Capture page runtime snapshot for security assessment context.", inputSchema: { maxLength: z.number().int().positive().optional().default(DEFAULT_MAX_LENGTH) } }, async ({ maxLength }) =>
     safeTool(async () => evalJson(runtimeSnapshotExpression(clampLimit(maxLength, DEFAULT_MAX_LENGTH, 200_000))))
   );
 
-  server.registerTool("get_basic_page_info", { description: "Backward-compatible page info snapshot.", inputSchema: {} }, async () =>
+  registerAppTool("get_basic_page_info", { description: "Backward-compatible page info snapshot.", inputSchema: {} }, async () =>
     safeTool(async () => evalJson(runtimeSnapshotExpression(8_000)))
   );
 
-  server.registerTool("get_document_html", { description: "Return document.documentElement.outerHTML prefix.", inputSchema: { maxLength: z.number().int().positive().optional().default(DEFAULT_MAX_LENGTH) } }, async ({ maxLength }) =>
+  registerAppTool("get_document_html", { description: "Return document.documentElement.outerHTML prefix.", inputSchema: { maxLength: z.number().int().positive().optional().default(DEFAULT_MAX_LENGTH) } }, async ({ maxLength }) =>
     safeTool(async () => {
       const limit = clampLimit(maxLength, DEFAULT_MAX_LENGTH, 500_000);
       const html = await evalJson<string>(`(() => String(document.documentElement?.outerHTML ?? "").slice(0, ${limit}))()`);
@@ -2135,7 +2309,7 @@ function registerTools(server: McpServer): void {
     })
   );
 
-  server.registerTool("query_selector_text", { description: "Return text and HTML snippets for document.querySelector(selector).", inputSchema: { selector: z.string().min(1), maxLength: z.number().int().positive().optional().default(10_000) } }, async ({ selector, maxLength }) =>
+  registerAppTool("query_selector_text", { description: "Return text and HTML snippets for document.querySelector(selector).", inputSchema: { selector: z.string().min(1), maxLength: z.number().int().positive().optional().default(10_000) } }, async ({ selector, maxLength }) =>
     safeTool(async () => {
       const limit = clampLimit(maxLength, 10_000, 200_000);
       return evalJson(`(() => {
@@ -2149,46 +2323,46 @@ function registerTools(server: McpServer): void {
     })
   );
 
-  server.registerTool("list_interactive_elements", { description: "List clickable/input elements with risk hints.", inputSchema: {} }, async () =>
+  registerAppTool("list_interactive_elements", { description: "List clickable/input elements with risk hints.", inputSchema: {} }, async () =>
     safeTool(async () => evalJson(interactiveElementsExpression()))
   );
 
-  server.registerTool("safe_click_and_observe", { description: "Click one element and observe passive deltas. Dangerous texts require requireConfirm=true.", inputSchema: { selector: z.string().min(1), waitMs: z.number().int().positive().optional().default(1_500), captureBeforeAfter: z.boolean().optional().default(true), requireConfirm: z.boolean().optional().default(false) } }, async ({ selector, waitMs, captureBeforeAfter, requireConfirm }) =>
+  registerAppTool("safe_click_and_observe", { description: "Click one element and observe passive deltas. Dangerous texts require requireConfirm=true.", inputSchema: { selector: z.string().min(1), waitMs: z.number().int().positive().optional().default(1_500), captureBeforeAfter: z.boolean().optional().default(true), requireConfirm: z.boolean().optional().default(false) } }, async ({ selector, waitMs, captureBeforeAfter, requireConfirm }) =>
     safeTool(async () => {
-      const beforeRequests = cdp.getRecentRequests(300).length;
-      const beforeConsole = cdp.getRecentConsole(300).length;
+      const beforeRequests = cdp.getRecentRequests(300, pageSession()).length;
+      const beforeConsole = cdp.getRecentConsole(300, pageSession()).length;
       const result = await evalJson(safeClickExpression(selector, clampLimit(waitMs, 1_500, 10_000), captureBeforeAfter, requireConfirm));
       return {
         ok: true,
         result,
-        newCdpRequests: cdp.getRecentRequests(300).slice(beforeRequests),
-        newConsole: cdp.getRecentConsole(300).slice(beforeConsole),
+        newCdpRequests: cdp.getRecentRequests(300, pageSession()).slice(beforeRequests),
+        newConsole: cdp.getRecentConsole(300, pageSession()).slice(beforeConsole),
         warning: "此工具只点击单个元素；支付/订单/删除/退款/提现等文本默认 requireConfirm=true 才会执行。"
       };
     })
   );
 
-  server.registerTool("input_text_and_observe", { description: "Input text into one field and observe passive deltas.", inputSchema: { selector: z.string().min(1), text: z.string(), waitMs: z.number().int().positive().optional().default(800) } }, async ({ selector, text, waitMs }) =>
+  registerAppTool("input_text_and_observe", { description: "Input text into one field and observe passive deltas.", inputSchema: { selector: z.string().min(1), text: z.string(), waitMs: z.number().int().positive().optional().default(800) } }, async ({ selector, text, waitMs }) =>
     safeTool(async () => {
-      const beforeRequests = cdp.getRecentRequests(300).length;
-      const beforeConsole = cdp.getRecentConsole(300).length;
+      const beforeRequests = cdp.getRecentRequests(300, pageSession()).length;
+      const beforeConsole = cdp.getRecentConsole(300, pageSession()).length;
       const result = await evalJson(inputTextExpression(selector, text, clampLimit(waitMs, 800, 10_000)));
-      return { ok: true, result, newCdpRequests: cdp.getRecentRequests(300).slice(beforeRequests), newConsole: cdp.getRecentConsole(300).slice(beforeConsole) };
+      return { ok: true, result, newCdpRequests: cdp.getRecentRequests(300, pageSession()).slice(beforeRequests), newConsole: cdp.getRecentConsole(300, pageSession()).slice(beforeConsole) };
     })
   );
 
-  server.registerTool("network_enable", { description: "Enable CDP Network domain.", inputSchema: {} }, async () =>
-    safeTool(async () => ({ ok: true, result: await cdp.enableNetwork() }))
+  registerAppTool("network_enable", { description: "Enable CDP Network domain.", inputSchema: {} }, async () =>
+    safeTool(async () => ({ ok: true, result: await cdp.send("Network.enable", {}, undefined, pageSession()) }))
   );
 
-  server.registerTool("get_recent_requests", { description: "Return recent CDP Network requests with optional filtering and compact output.", inputSchema: { limit: z.number().int().positive().optional().default(50), domain: z.string().optional(), pathPrefix: z.string().optional(), keyword: z.string().optional(), excludeStatic: z.boolean().optional().default(true), compact: z.boolean().optional().default(true) } }, async ({ limit, domain, pathPrefix, keyword, excludeStatic, compact }) =>
+  registerAppTool("get_recent_requests", { description: "Return recent CDP Network requests with optional filtering and compact output.", inputSchema: { limit: z.number().int().positive().optional().default(50), domain: z.string().optional(), pathPrefix: z.string().optional(), keyword: z.string().optional(), excludeStatic: z.boolean().optional().default(true), compact: z.boolean().optional().default(true) } }, async ({ limit, domain, pathPrefix, keyword, excludeStatic, compact }) =>
     safeTool(() => {
       if (!compact) {
-        const events = cdp.getRecentRequests(clampLimit(limit, 50, 300)).filter(event => !keyword || JSON.stringify(event).toLowerCase().includes(keyword.toLowerCase()));
+        const events = cdp.getRecentRequests(clampLimit(limit, 50, 300), pageSession()).filter(event => !keyword || JSON.stringify(event).toLowerCase().includes(keyword.toLowerCase()));
         return { ok: true, compact: false, events };
       }
 
-      lastAggregationErrors = [];
+      aggregationErrors().length = 0;
       let requests = filterRequests(buildCdpRequests(), { limit: 300, domain, pathPrefix, keyword });
       if (excludeStatic) {
         requests = requests.filter(req => !isStaticNoiseRequest(req));
@@ -2197,16 +2371,18 @@ function registerTools(server: McpServer): void {
         ok: true,
         compact: true,
         requests: requests.slice(-clampLimit(limit, 50, 300)).map(compactRequest),
-        skipped: lastAggregationErrors.length,
-        errors: lastAggregationErrors.slice(0, 20)
+        skipped: aggregationErrors().length,
+        errors: aggregationErrors().slice(0, 20)
       };
     })
   );
 
-  server.registerTool("get_response_body", { description: "Read a response body from its original CDP session. Accepts a unique request id or raw CDP requestId plus optional sessionId; empty sessionId selects root. Ambiguous raw IDs are rejected.", inputSchema: { requestId: z.string().min(1), sessionId: z.string().optional() } }, async ({ requestId, sessionId }) =>
+  registerAppTool("get_response_body", { description: "Read a response body from its original CDP session. Accepts a unique request id or raw CDP requestId plus optional sessionId; empty sessionId selects root. Ambiguous raw IDs are rejected.", inputSchema: { requestId: z.string().min(1), sessionId: z.string().optional() } }, async ({ requestId, sessionId }) =>
     safeTool(async () => {
       try {
-        const address = resolveCdpRequestAddress(buildCdpRequests(), requestId, sessionId);
+        const scope = pageSession();
+        const address = resolveCdpRequestAddress(buildCdpRequests(), requestId, sessionId ?? scope);
+        if (scope && address.sessionId !== scope) throw new Error("Request belongs to another mini program");
         return { ok: true, requestId, cdpRequestId: address.requestId, sessionId: address.sessionId ?? null, result: await cdp.send("Network.getResponseBody", { requestId: address.requestId }, undefined, address.sessionId) };
       } catch (error) {
         return { ok: false, requestId, error: errorMessage(error) };
@@ -2214,11 +2390,11 @@ function registerTools(server: McpServer): void {
     })
   );
 
-  server.registerTool("get_recent_console", { description: "Return recent console and exception events.", inputSchema: { limit: z.number().int().positive().optional().default(50) } }, async ({ limit }) =>
-    safeTool(() => ({ ok: true, events: cdp.getRecentConsole(clampLimit(limit, 50, 300)) }))
+  registerAppTool("get_recent_console", { description: "Return recent console and exception events.", inputSchema: { limit: z.number().int().positive().optional().default(50) } }, async ({ limit }) =>
+    safeTool(() => ({ ok: true, events: cdp.getRecentConsole(clampLimit(limit, 50, 300), pageSession()) }))
   );
 
-  server.registerTool("inspect_window_keys", { description: "List window keys, optionally filtered.", inputSchema: { pattern: z.string().optional(), limit: z.number().int().positive().optional().default(200) } }, async ({ pattern, limit }) =>
+  registerAppTool("inspect_window_keys", { description: "List window keys, optionally filtered.", inputSchema: { pattern: z.string().optional(), limit: z.number().int().positive().optional().default(200) } }, async ({ pattern, limit }) =>
     safeTool(async () => evalJson(`(() => {
       const pattern = ${pattern ? js(pattern) : "null"};
       const limit = ${clampLimit(limit, 200, 2_000)};
@@ -2228,11 +2404,11 @@ function registerTools(server: McpServer): void {
     })()`))
   );
 
-  server.registerTool("search_global_string", { description: "Search document, scripts, window keys for one keyword.", inputSchema: { keyword: z.string().min(1), maxLength: z.number().int().positive().optional().default(DEFAULT_MAX_LENGTH) } }, async ({ keyword, maxLength }) =>
+  registerAppTool("search_global_string", { description: "Search document, scripts, window keys for one keyword.", inputSchema: { keyword: z.string().min(1), maxLength: z.number().int().positive().optional().default(DEFAULT_MAX_LENGTH) } }, async ({ keyword, maxLength }) =>
     safeTool(async () => evalJson(searchRuntimeKeywordsExpression([keyword], clampLimit(maxLength, DEFAULT_MAX_LENGTH, 200_000))))
   );
 
-  server.registerTool("hook_wx_request", { description: "Inject non-mutating wx.request hook.", inputSchema: {} }, async () =>
+  registerAppTool("hook_wx_request", { description: "Inject non-mutating wx.request hook.", inputSchema: {} }, async () =>
     safeTool(async () => {
       const selected = await selectAppserviceContext(false);
       const result = await evalInAppservice(hookWxRequestExpression());
@@ -2240,22 +2416,22 @@ function registerTools(server: McpServer): void {
     })
   );
 
-  server.registerTool("hook_fetch_and_xhr", { description: "Inject non-mutating fetch/XHR hooks with response capture.", inputSchema: {} }, async () =>
+  registerAppTool("hook_fetch_and_xhr", { description: "Inject non-mutating fetch/XHR hooks with response capture.", inputSchema: {} }, async () =>
     safeTool(async () => evalJson(hookFetchXhrExpression()))
   );
 
-  server.registerTool("get_hooked_requests", { description: "Return fetch/XHR hook records.", inputSchema: { limit: z.number().int().positive().optional().default(50) } }, async ({ limit }) =>
+  registerAppTool("get_hooked_requests", { description: "Return fetch/XHR hook records.", inputSchema: { limit: z.number().int().positive().optional().default(50) } }, async ({ limit }) =>
     safeTool(async () => ({ ok: true, requests: (await getHookArray("__WMPF_MCP_HTTP_REQUESTS__")).slice(-clampLimit(limit, 50, 300)).map(item => sanitizeSensitive(item)) }))
   );
 
-  server.registerTool("get_all_requests", { description: "Return normalized CDP + wx.request + fetch/XHR requests.", inputSchema: { limit: z.number().int().positive().optional().default(50), keyword: z.string().optional(), domain: z.string().optional(), pathPrefix: z.string().optional() } }, async args =>
+  registerAppTool("get_all_requests", { description: "Return normalized CDP + wx.request + fetch/XHR requests.", inputSchema: { limit: z.number().int().positive().optional().default(50), keyword: z.string().optional(), domain: z.string().optional(), pathPrefix: z.string().optional() } }, async args =>
     safeTool(async () => {
       const requests = await getAllRequestsInternal(args);
-      return { ok: true, requests: requests.map(req => sanitizeSensitive(req)), skipped: lastAggregationErrors.length, errors: lastAggregationErrors.slice(0, 20) };
+      return { ok: true, requests: requests.map(req => sanitizeSensitive(req)), skipped: aggregationErrors().length, errors: aggregationErrors().slice(0, 20) };
     })
   );
 
-  server.registerTool("get_request_detail", { description: "Return one request and read its response body from the original CDP session. Prefer the unique id from get_all_requests; raw requestId accepts optional sessionId (empty means root).", inputSchema: { requestId: z.string().min(1), sessionId: z.string().optional(), maxLength: z.number().int().positive().optional().default(DEFAULT_MAX_LENGTH) } }, async ({ requestId, sessionId, maxLength }) =>
+  registerAppTool("get_request_detail", { description: "Return one request and read its response body from the original CDP session. Prefer the unique id from get_all_requests; raw requestId accepts optional sessionId (empty means root).", inputSchema: { requestId: z.string().min(1), sessionId: z.string().optional(), maxLength: z.number().int().positive().optional().default(DEFAULT_MAX_LENGTH) } }, async ({ requestId, sessionId, maxLength }) =>
     safeTool(async () => {
       const req = getRequestById(await getAllRequestsInternal({ limit: 500 }), requestId, sessionId);
       if (!req) return { ok: false, error: "Request not found", requestId };
@@ -2272,10 +2448,10 @@ function registerTools(server: McpServer): void {
     })
   );
 
-  server.registerTool("get_api_inventory", { description: "Generate deduplicated API inventory from all observed requests.", inputSchema: { limit: z.number().int().positive().optional().default(300) } }, async ({ limit }) =>
+  registerAppTool("get_api_inventory", { description: "Generate deduplicated API inventory from all observed requests.", inputSchema: { limit: z.number().int().positive().optional().default(300) } }, async ({ limit }) =>
     safeTool(async () => {
       const requests = await getAllRequestsInternal({ limit });
-      return { ok: true, inventory: summarizeInventory(requests), skipped: lastAggregationErrors.length, errors: lastAggregationErrors.slice(0, 20) };
+      return { ok: true, inventory: summarizeInventory(requests), skipped: aggregationErrors().length, errors: aggregationErrors().slice(0, 20) };
     })
   );
 
@@ -2290,7 +2466,7 @@ function registerTools(server: McpServer): void {
   server.registerTool("find_sensitive_data_exposure", { description: "Find sensitive fields in observed requests/responses, masked by default.", inputSchema: {} }, async () =>
     safeTool(async () => {
       const requests = await getAllRequestsInternal({ limit: 500 });
-      return { ok: true, findings: findSensitiveDataData(requests), skipped: lastAggregationErrors.length, errors: lastAggregationErrors.slice(0, 20) };
+      return { ok: true, findings: findSensitiveDataData(requests), skipped: aggregationErrors().length, errors: aggregationErrors().slice(0, 20) };
     })
   );
 
@@ -2348,7 +2524,7 @@ function registerTools(server: McpServer): void {
     })
   );
 
-  server.registerTool("inspect_wx_config", { description: "Inspect __wxConfig, __wxAppCode__, __wxRoute, __wxAppData__ summaries.", inputSchema: { maxLength: z.number().int().positive().optional().default(DEFAULT_MAX_LENGTH) } }, async ({ maxLength }) =>
+  registerAppTool("inspect_wx_config", { description: "Inspect __wxConfig, __wxAppCode__, __wxRoute, __wxAppData__ summaries.", inputSchema: { maxLength: z.number().int().positive().optional().default(DEFAULT_MAX_LENGTH) } }, async ({ maxLength }) =>
     safeTool(async () => evalJson(inspectWxConfigExpression(clampLimit(maxLength, DEFAULT_MAX_LENGTH, 200_000))))
   );
 
@@ -2359,7 +2535,7 @@ function registerTools(server: McpServer): void {
       const requestHits = (await getAllRequestsInternal({ limit: 500 }))
         .flatMap(req => keywords.filter(keyword => JSON.stringify(req).toLowerCase().includes(keyword.toLowerCase())).map(keyword => ({ source: "request", keyword, requestId: req.id, path: req.path, context: truncateString(JSON.stringify(toPreview(req, 1_500)), 1_500) })))
         .slice(0, 100);
-      return { ok: true, runtimeHits, requestHits, skipped: lastAggregationErrors.length, errors: lastAggregationErrors.slice(0, 20) };
+      return { ok: true, runtimeHits, requestHits, skipped: aggregationErrors().length, errors: aggregationErrors().slice(0, 20) };
     })
   );
 
@@ -2370,7 +2546,7 @@ function registerTools(server: McpServer): void {
     })
   );
 
-  server.registerTool("inspect_vuex_store", { description: "Inspect Vuex-like store in appservice and save an original state snapshot.", inputSchema: { maxLength: z.number().int().positive().optional().default(DEFAULT_MAX_LENGTH), forceSelect: z.boolean().optional().default(false) } }, async ({ maxLength, forceSelect }) =>
+  registerAppTool("inspect_vuex_store", { description: "Inspect Vuex-like store in appservice and save an original state snapshot.", inputSchema: { maxLength: z.number().int().positive().optional().default(DEFAULT_MAX_LENGTH), forceSelect: z.boolean().optional().default(false) } }, async ({ maxLength, forceSelect }) =>
     safeTool(async () => {
       const selected = await selectAppserviceContext(forceSelect);
       const result = await evalInAppservice(inspectVuexStoreExpression(clampLimit(maxLength, DEFAULT_MAX_LENGTH, 200_000)));
@@ -2378,7 +2554,7 @@ function registerTools(server: McpServer): void {
     })
   );
 
-  server.registerTool("patch_vuex_state", { description: "Patch Vuex-like state or commit a mutation in appservice. Defaults to dryRun and requires requireConfirm=true to mutate.", inputSchema: { path: z.string().optional().default(""), value: z.unknown().optional(), commitType: z.string().optional(), payload: z.unknown().optional(), dryRun: z.boolean().optional().default(true), requireConfirm: z.boolean().optional().default(false), forceSelect: z.boolean().optional().default(false) } }, async args =>
+  registerAppTool("patch_vuex_state", { description: "Patch Vuex-like state or commit a mutation in appservice. Defaults to dryRun and requires requireConfirm=true to mutate.", inputSchema: { path: z.string().optional().default(""), value: z.unknown().optional(), commitType: z.string().optional(), payload: z.unknown().optional(), dryRun: z.boolean().optional().default(true), requireConfirm: z.boolean().optional().default(false), forceSelect: z.boolean().optional().default(false) } }, async args =>
     safeTool(async () => {
       const selected = await selectAppserviceContext(args.forceSelect);
       const result = await evalInAppservice(patchVuexStateExpression(args.path, args.value, args.dryRun, args.requireConfirm, args.commitType, args.payload));
@@ -2391,7 +2567,7 @@ function registerTools(server: McpServer): void {
     })
   );
 
-  server.registerTool("restore_vuex_state", { description: "Restore Vuex-like state from the snapshot saved by inspect_vuex_store. Defaults to dryRun.", inputSchema: { dryRun: z.boolean().optional().default(true), requireConfirm: z.boolean().optional().default(false), forceSelect: z.boolean().optional().default(false) } }, async ({ dryRun, requireConfirm, forceSelect }) =>
+  registerAppTool("restore_vuex_state", { description: "Restore Vuex-like state from the snapshot saved by inspect_vuex_store. Defaults to dryRun.", inputSchema: { dryRun: z.boolean().optional().default(true), requireConfirm: z.boolean().optional().default(false), forceSelect: z.boolean().optional().default(false) } }, async ({ dryRun, requireConfirm, forceSelect }) =>
     safeTool(async () => {
       const selected = await selectAppserviceContext(forceSelect);
       const result = await evalInAppservice(restoreVuexStateExpression(dryRun, requireConfirm));
@@ -2422,7 +2598,7 @@ function registerTools(server: McpServer): void {
         miniapp: await collectMiniappEvidence(),
         apiInventory,
         allRequests,
-        console: cdp.getRecentConsole(300),
+        console: cdp.getRecentConsole(300, pageSession()),
         wxRequests: await getHookArray("__WMPF_MCP_WX_REQUESTS__", true),
         httpRequests: await getHookArray("__WMPF_MCP_HTTP_REQUESTS__"),
         findings
@@ -2462,9 +2638,11 @@ function createServer(): McpServer {
     instructions: MCP_SERVER_INSTRUCTIONS
   });
 
-  registerTools(server);
-  registerFeatureTools(server, {
+  const registerAppTool = appTools(server, runForApp);
+  registerTools(server, registerAppTool);
+  registerFeatureTools(server, registerAppTool, {
     cdp,
+    currentSession: () => (appCalls.getStore()?.selected ?? selectedAppservice)?.sessionId,
     evalAppservice: evalInAppservice,
     selectAppservice: selectAppserviceContext,
     sanitize: sanitizeSensitive

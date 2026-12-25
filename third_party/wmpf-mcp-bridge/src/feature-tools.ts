@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { RegisterAppTool } from "./app-tools.js";
 import { z } from "zod";
 import path from "node:path";
 import { cloudCallExpression, cloudHookExpression, cloudReferences, navigateExpression, navigationActionExpression, redirectGuardExpression, routesExpression } from "./runtime-tools.js";
@@ -7,7 +8,7 @@ import { extractPackage, listPackages, readPackage } from "./wxapkg.js";
 import { exportScan, scanDirectory, scanFiles } from "./scanner.js";
 import { featureState, type RuntimeAccess } from "./feature-state.js";
 
-export function registerFeatureTools(server: McpServer, runtime: RuntimeAccess): void {
+export function registerFeatureTools(server: McpServer, registerAppTool: RegisterAppTool, runtime: RuntimeAccess): void {
   const state = featureState(runtime);
   const result = (handler: () => unknown | Promise<unknown>) => (async () => {
     try {
@@ -24,29 +25,29 @@ export function registerFeatureTools(server: McpServer, runtime: RuntimeAccess):
     fileTimeoutMs: z.number().int().min(100).max(10_000).default(2000)
   };
 
-  server.registerTool("miniapp_get_routes", {description:"Enumerate main/subpackage routes and tabBar in the selected appservice.",inputSchema:{}}, async () =>
+  registerAppTool("miniapp_get_routes", {description:"Enumerate main/subpackage routes and tabBar in the selected appservice.",inputSchema:{}}, async () =>
     result(() => runtime.evalAppservice(routesExpression())));
-  server.registerTool("miniapp_get_current_route", {description:"Read the current mini program route and page stack from appservice.",inputSchema:{}}, async () =>
+  registerAppTool("miniapp_get_current_route", {description:"Read the current mini program route and page stack from appservice.",inputSchema:{}}, async () =>
     result(() => runtime.evalAppservice(`(() => { const pages=typeof getCurrentPages==='function'?getCurrentPages():[];return {ok:true,route:pages.at(-1)?.route || pages.at(-1)?.__route__ || '',stack:pages.map(p=>({route:p.route||p.__route__||'',options:p.options||{}}))};})()`)));
-  server.registerTool("miniapp_navigate", {
+  registerAppTool("miniapp_navigate", {
     description:"Navigate one mini program route using wx navigation APIs. Supports tabBar. dryRun previews without navigation.",
     inputSchema:{route:z.string().min(1).max(2048),dryRun:z.boolean().default(false)}
   }, async ({route,dryRun}) => result(() => dryRun ? {ok:true,dryRun:true,route} : runtime.evalAppservice(navigateExpression(route))));
-  server.registerTool("miniapp_navigate_back", {
+  registerAppTool("miniapp_navigate_back", {
     description: "Go back through the mini program page stack. Validates delta against the current stack.",
     inputSchema: { delta: z.number().int().min(1).max(10).default(1), dryRun: z.boolean().default(false) }
   }, async ({ delta, dryRun }) => result(() => dryRun ? { ok: true, dryRun, delta } : runtime.evalAppservice(navigationActionExpression("back", delta))));
-  server.registerTool("miniapp_refresh", {
+  registerAppTool("miniapp_refresh", {
     description: "Reload the current mini program route using reLaunch and URL-encoded current page options.",
     inputSchema: { dryRun: z.boolean().default(false) }
   }, async ({ dryRun }) => result(() => dryRun ? { ok: true, dryRun } : runtime.evalAppservice(navigationActionExpression("refresh"))));
-  server.registerTool("miniapp_redirect_guard", {
+  registerAppTool("miniapp_redirect_guard", {
     description: "Enable/disable automatic redirectTo/reLaunch blocking, inspect or clear blocked redirects. Captured fields are returned without masking. Bridge navigation bypasses its own guard. Re-enable after appservice recreation.",
     inputSchema: { action: z.enum(["enable", "disable", "status", "clear"]).default("status"), limit: z.number().int().min(1).max(300).default(100) }
   }, async ({ action, limit }) => result(() => runtime.evalAppservice(redirectGuardExpression(action, limit))));
-  server.registerTool("miniapp_stop_visit", { description: "Request stop of the shared route traversal and interrupt its delay. An already dispatched navigation is allowed to settle.", inputSchema: {} }, async () => result(() => state.stopVisit()));
-  server.registerTool("miniapp_visit_status", { description: "Get current/last route traversal progress, outcomes and stop reason.", inputSchema: {} }, async () => result(() => state.visitStatus()));
-  server.registerTool("miniapp_auto_visit", {
+  registerAppTool("miniapp_stop_visit", { description: "Request stop of the shared route traversal and interrupt its delay. An already dispatched navigation is allowed to settle.", inputSchema: {} }, async () => result(() => state.stopVisit()));
+  registerAppTool("miniapp_visit_status", { description: "Get current/last route traversal progress, outcomes and stop reason.", inputSchema: {} }, async () => result(() => state.visitStatus()));
+  registerAppTool("miniapp_auto_visit", {
     description:"Visit a bounded route list. Defaults to dry-run; actual traversal requires dryRun=false and requireConfirm=true. Reports each navigation outcome.",
     inputSchema:{routes:z.array(z.string().min(1).max(2048)).max(50).optional(),delay:z.number().int().min(100).max(5000).default(1000),maxPages:z.number().int().min(1).max(50).default(10),dryRun:z.boolean().default(true),requireConfirm:z.boolean().default(false)}
   }, async args => result(async () => {
@@ -61,8 +62,8 @@ export function registerFeatureTools(server: McpServer, runtime: RuntimeAccess):
     ["cloud_start_hook","start","Hook wx.cloud.callFunction in appservice, preserving calls and results across MCP tool invocations."],
     ["cloud_stop_hook","stop","Restore the original cloud callFunction and retain captured evidence."],
     ["cloud_clear_calls","clear","Clear captured cloud invocation records."]
-  ] as const) server.registerTool(name,{description,inputSchema:{}},async()=>result(()=>runtime.evalAppservice(cloudHookExpression(action))));
-  server.registerTool("cloud_get_calls",{description:"Read captured cloud invocation arguments, results, errors and call stacks without masking fields.",inputSchema:{limit:z.number().int().min(1).max(300).default(100)}},async({limit})=>
+  ] as const) registerAppTool(name,{description,inputSchema:{}},async()=>result(()=>runtime.evalAppservice(cloudHookExpression(action))));
+  registerAppTool("cloud_get_calls",{description:"Read captured cloud invocation arguments, results, errors and call stacks without masking fields.",inputSchema:{limit:z.number().int().min(1).max(300).default(100)}},async({limit})=>
     result(()=>runtime.evalAppservice(cloudHookExpression("read",limit))));
   server.registerTool("cloud_manual_call",{
     description:"Preview or explicitly invoke a cloud function. Actual call requires dryRun=false and requireConfirm=true; no automatic replay.",

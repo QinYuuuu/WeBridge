@@ -6,6 +6,7 @@ import type { ScanResult } from "./scanner.js";
 
 export interface RuntimeAccess {
   cdp: WmpfCdpClient;
+  currentSession: () => string | undefined;
   evalAppservice: <T = unknown>(expression: string) => Promise<T>;
   selectAppservice: () => Promise<{ sessionId: string; contextId: number }>;
   sanitize: (value: unknown) => unknown;
@@ -35,7 +36,7 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 
 export class FeatureState {
   readonly rules = new RuleManager();
-  private visit?: VisitJob;
+  private readonly visits = new Map<string, VisitJob>();
   private readonly scans = new Map<string, ScanResult>();
   private antiEnabled = false;
   private antiGeneration = 0;
@@ -55,34 +56,46 @@ export class FeatureState {
       }, 50);
       this.antiTimer.unref();
     });
+    const offDetach = runtime.cdp.onEvent("Target.detachedFromTarget", ({ params }) => {
+      const session = String(params.sessionId);
+      this.stopVisit(session);
+      this.visits.delete(session);
+    });
     const offDisconnect = runtime.cdp.onEvent("Bridge.disconnected", () => {
       this.antiSessions.clear();
-      this.stopVisit();
+      this.stopAllVisits();
     });
-    this.unsubscribe = () => { offContext(); offDisconnect(); };
+    this.unsubscribe = () => { offContext(); offDisconnect(); offDetach(); };
   }
 
-  visitStatus() {
-    if (!this.visit) return { ok: true, running: false, visited: [], total: 0 };
-    const { abort, ...job } = this.visit;
+  private stopAllVisits() {
+    for (const session of this.visits.keys()) this.stopVisit(session);
+    this.visits.clear();
+  }
+
+  visitStatus(session = this.runtime.currentSession()) {
+    const visit = session && this.visits.get(session);
+    if (!visit) return { ok: true, running: false, visited: [], total: 0 };
+    const { abort, ...job } = visit;
     return { ok: true, ...job, visited: [...job.visited], truncated: job.visited.length < job.total };
   }
 
-  stopVisit() {
-    if (this.visit?.running) {
-      this.visit.stopRequested = true;
-      this.visit.abort.abort();
+  stopVisit(session = this.runtime.currentSession()) {
+    const visit = session ? this.visits.get(session) : undefined;
+    if (visit?.running) {
+      visit.stopRequested = true;
+      visit.abort.abort();
     }
-    return this.visitStatus();
+    return this.visitStatus(session);
   }
 
   async startVisit(routes: string[], delay: number, budgetMs = 25_000) {
-    if (this.visit?.running) throw new Error("A route traversal is already running; use miniapp_stop_visit first.");
+    const selected = await this.runtime.selectAppservice();
+    if (this.visits.get(selected.sessionId)?.running) throw new Error("A route traversal is already running. Use miniapp_stop_visit first.");
     const job: VisitJob = { id: crypto.randomUUID(), startedAt: new Date().toISOString(), running: true, stopRequested: false, total: routes.length, visited: [], abort: new AbortController() };
-    this.visit = job;
+    this.visits.set(selected.sessionId, job);
     const deadline = Date.now() + budgetMs;
     try {
-      const selected = await this.runtime.selectAppservice();
       for (const route of routes) {
         if (job.abort.signal.aborted) { job.reason = "stopped"; break; }
         if (Date.now() >= deadline) { job.reason = "time_budget"; break; }
@@ -112,7 +125,7 @@ export class FeatureState {
       job.currentRoute = undefined;
       job.finishedAt = new Date().toISOString();
     }
-    return this.visitStatus();
+    return this.visitStatus(selected.sessionId);
   }
 
   saveScan(result: ScanResult) {
@@ -174,7 +187,7 @@ export class FeatureState {
   }
 
   dispose() {
-    this.stopVisit();
+    this.stopAllVisits();
     this.antiEnabled = false;
     this.antiGeneration++;
     if (this.antiTimer) clearTimeout(this.antiTimer);
