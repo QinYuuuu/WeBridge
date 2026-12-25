@@ -35,6 +35,7 @@ type bridgeStatus struct {
 	Generation int    `json:"session_generation"`
 	Connected  bool   `json:"cdp_connected"`
 	AppService bool   `json:"appservice_selected"`
+	State      string `json:"appservice_state,omitempty"`
 }
 
 func (p *PlatformMCP) status(ctx context.Context, _ *mcp.CallToolRequest, in instanceInput) (*mcp.CallToolResult, bridgeStatus, error) {
@@ -60,9 +61,15 @@ func (p *PlatformMCP) status(ctx context.Context, _ *mcp.CallToolRequest, in ins
 		OK        bool      `json:"ok"`
 		Connected *bool     `json:"cdpConnected"`
 		Selected  *struct{} `json:"appserviceSelected"`
+		State     string    `json:"appserviceState"`
 	}
 	if !ok || json.Unmarshal([]byte(content.Text), &status) != nil || !status.OK || status.Connected == nil {
 		return nil, bridgeStatus{}, buildermcp.ErrUnavailable
 	}
-	return nil, bridgeStatus{item.ID, item.Generation, *status.Connected, status.Selected != nil}, nil
+	switch status.State {
+	case "DISCONNECTED", "CONNECTING", "WAITING_MINIAPP", "SELECTING", "READY":
+	default:
+		status.State = "" // Older bridges provide only the two flags.
+	}
+	return nil, bridgeStatus{item.ID, item.Generation, *status.Connected, status.Selected != nil, status.State}, nil
 }

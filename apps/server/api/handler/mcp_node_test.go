@@ -61,6 +61,7 @@ func TestPlatformMCPNode(t *testing.T) {
 		out := callPlatform(t, h, "wmpf_status", map[string]string{"instance_id": id}, false)
 		require.Equal(t, id, out["instance_id"])
 		require.Equal(t, false, out["cdp_connected"])
+		require.Equal(t, "DISCONNECTED", out["appservice_state"])
 		worker, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: f[id].WMPF.MCPURL, DisableStandaloneSSE: true}, nil)
 		require.NoError(t, err)
 		count := 0

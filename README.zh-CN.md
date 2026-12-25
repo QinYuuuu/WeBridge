@@ -201,7 +201,7 @@ SQLite 保存实例信息、操作记录和创建时的容器凭据；微信数�
 
 1. 启动实例，登录微信并打开目标小程序。
 2. 让 Agent 调用 `list_instances`，选择要操作的实例 ID。
-3. 实例启动后刷新客户端工具列表。Worker 工具保持原名和原参数，只额外要求 `instance_id` 来选择目标；对该实例调用 `wmpf_start` 连接调试器。
+3. 实例启动后刷新客户端工具列表。登录微信并打开小程序后，Worker 会自动连接调试器并选择 AppService。调用 `wmpf_status` 并传入 `instance_id`，看到 `appservice_state=READY` 即可使用。需要请求 hook 时再调用 `wmpf_start`。
 
 平台始终提供 `list_instances`、`get_instance` 和 `wmpf_status`，其他工具从可连接的运行中 Worker 动态发现。平台入口无需 token，控制中心转发请求时使用各实例保存的凭据；直连单个 Worker 的 MCP 则需要该实例的 token。直连方式和调试细节见 [MCP 指南](docs/wmpf-debugger.zh-CN.md#平台-mcp)。
 
