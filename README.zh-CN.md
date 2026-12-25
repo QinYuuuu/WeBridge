@@ -157,6 +157,8 @@ go build -o webridge-server ./apps/server
 
 在网页中点击 **构建 Worker 镜像 → 开始构建**，成功后再启动实例。构建会生成 `webridge/wechat:local`，包含微信、Worker、WMPFDebugger 和 MCP bridge，无需自行准备微信基础镜像。
 
+首次构建时，构建器需要访问 `codeload.github.com`，从固定版本的 WMPFDebugger 源码包中提取[调试协议模块](third_party/README.md)。实例启动时无需再次下载。
+
 日常构建会复用基础镜像的缓存。只改 Worker 代码时，缓存命中就能跳过微信、WMPFDebugger 和 MCP bridge 的安装。需要获取新版微信时，点击 **更新基础镜像**，系统会拉取上游镜像并禁用缓存，重新构建整个 Worker 镜像。已有容器继续使用原镜像。
 
 关闭弹窗后构建仍会继续，点击“查看构建进度”可重新查看日志。退出控制中心会中止正在进行的构建。WSLC 与 Docker 的镜像存储独立，切换运行时后需要分别构建镜像。

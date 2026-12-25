@@ -21,6 +21,12 @@ COPY wmpfdebugger/package.json wmpfdebugger/yarn.lock ./
 COPY worker/prebuilds/ /opt/prebuilds/
 RUN npm_config_frida_local_prebuilds=/opt/prebuilds \
     yarn install --frozen-lockfile --network-timeout 600000
+# Restore only the protocol modules from upstream WMPFDebugger v0.2.2.
+ARG WMPF_COMMIT=8171941c88d544cd5c9d70c024c0454695a41508
+ADD --checksum=sha256:0e9f1d376f8d530720399dda3c8a5e5af6bf96e2b67fc9d8310c1cf0d5adef6f \
+    https://codeload.github.com/evi0s/WMPFDebugger/tar.gz/${WMPF_COMMIT} /tmp/wmpf.tar.gz
+RUN tar -xzf /tmp/wmpf.tar.gz --strip-components=1 "WMPFDebugger-${WMPF_COMMIT}/src/third-party" \
+    && rm /tmp/wmpf.tar.gz
 COPY wmpfdebugger/ ./
 RUN yarn build && ./dist/wmpfdebugger --help >/dev/null
 
