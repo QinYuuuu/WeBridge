@@ -8,3 +8,4 @@ node_modules/
 /worker-config.toml
 *.log
 coverage/
+.mcp.json
