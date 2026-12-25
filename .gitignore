@@ -1,6 +1,8 @@
 node_modules/
 /.vscode/
 /apps/server/__debug_bin.exe
+/webridge-server
+/webridge-server.exe
 .webridge/
 /config.toml
 /worker-config.toml

@@ -107,14 +107,24 @@ When configured, the boot script uses `NET_ADMIN` to set up forwarding before dr
 
 ### 3. Start the control center
 
-Run from the **repository root**. If you already saved both credentials in `config.toml`, run only `go run ./apps/server`. Otherwise, these examples set them for the current shell session.
+After setting both credentials, run [start.ps1](start.ps1) in PowerShell. The script starts the server from the repository root. Press `Ctrl+C` to stop it.
+
+```powershell
+.\start.ps1
+```
+
+The script runs `go run ./apps/server` by default. To use a server binary compiled in the repository root, run `.\start.ps1 -UseBinary`.
+
+If Windows PowerShell blocks scripts by default, run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\start.ps1`. This setting applies only to that process.
+
+If you left the credentials blank in `config.toml`, run the following commands from the **repository root** to generate credentials for the current shell session and start the control center.
 
 PowerShell (WSLC or Docker):
 
 ```powershell
 $env:WEBRIDGE_API_KEY = [guid]::NewGuid().ToString("N")
 $env:MCP_TOKEN = [guid]::NewGuid().ToString("N")
-go run ./apps/server
+.\start.ps1
 ```
 
 Linux shell (Docker; uses OpenSSL to generate credentials):
@@ -259,6 +269,8 @@ POST requests use JSON and a 16–200 byte `Idempotency-Key`; deleting an instan
 
 ## Development
 
+With GNU Make installed, run `make` at the repository root to build the server, `make run` to start it from source, `make check` for static checks, or `make test` for tests.
+
 The [Go workspace](go.work) contains the Server and Worker modules. The web console and noVNC assets are embedded in the server. Node.js 22.13+ is needed for development tooling:
 
 ```sh
@@ -269,7 +281,7 @@ npm run test:web
 npm run validate
 ```
 
-`test:web` uses Edge, or the browser specified by `CHROME_PATH`. Run `npm run build:novnc` after upgrading noVNC. After changing interfaces listed in `.mockery.yaml`, regenerate mocks with `go run github.com/vektra/mockery/v2@v2.53.8`.
+`test:web` uses Edge, or the browser specified by `CHROME_PATH`. Run `npm run build:novnc` after upgrading noVNC. After changing interfaces listed in `.mockery.yaml`, regenerate mocks with `make mocks-gen` or `go run github.com/vektra/mockery/v2@v2.53.8`.
 
 The [architecture document](docs/architecture.md) includes future plans. The [historical session contract](packages/contracts/openapi.yaml) is separate from the instance API above.
 
