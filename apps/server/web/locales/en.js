@@ -134,7 +134,7 @@ export default {
   'control.connecting': 'Connecting to the virtual desktop',
   'control.note': 'While in control, mouse and keyboard input goes directly to this instance.',
   'control.pending': 'Taking control…',
-  'control.active': 'In control · Instance virtual desktop',
+  'control.active': 'In control · Alt + left-drag to move a window',
   'control.disconnected': 'The control connection was lost.',
   'control.fullscreen': 'Full screen',
   'control.exitFullscreen': 'Exit full screen',

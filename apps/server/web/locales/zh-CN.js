@@ -125,7 +125,7 @@ export default {
   'control.connecting': '正在连接虚拟桌面',
   'control.note': '接管后，鼠标和键盘将直接操作当前实例。',
   'control.pending': '正在接管…',
-  'control.active': '正在操作 · 实例虚拟桌面',
+  'control.active': '接管中 · 按住 Alt + 鼠标左键拖动窗口',
   'control.disconnected': '接管连接已断开。',
   'control.fullscreen': '全屏',
   'control.exitFullscreen': '退出全屏',
