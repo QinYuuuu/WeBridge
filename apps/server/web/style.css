@@ -230,9 +230,11 @@ form .actions {
 #build-dialog {
   width: min(680px, 100% - 32px);
 }
-#build-dialog label {
-  display: block;
-  margin-top: 16px;
+#build-dialog .actions {
+  flex-wrap: wrap;
+}
+#build-dialog p + p {
+  margin-top: 10px;
 }
 #build-status {
   margin: 18px 0;

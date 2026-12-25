@@ -16,6 +16,22 @@ go run ./apps/server
 
 平台使用 `runtime = "wslc"` 或 `runtime = "docker"`，`WEBRIDGE_API_KEY` 和 `MCP_TOKEN` 需要同时设置。Worker 直接读取容器环境变量，不读取配置文件。重新构建 Worker 镜像并新建实例。镜像需要 `webridge.worker.environment=1` 和 `webridge.wmpf.port` 标签；旧镜像会返回 `IMAGE_UNAVAILABLE` 或 `WMPF_IMAGE_UNAVAILABLE`。
 
+## 构建时无法下载 Frida
+
+如果 `prebuild-install` 报 `ECONNRESET`，而宿主机能访问 GitHub，可在仓库根目录用 PowerShell 下载 [Frida 官方发布包](https://github.com/frida/frida/releases/tag/17.18.0)。下面的版本对应当前 `third_party/WMPFDebugger/yarn.lock`，升级 Frida 时请同步核对文件名和官方 SHA-256。
+
+```powershell
+$name = 'frida-v17.18.0-napi-v8-linux-x64.tar.gz'
+$file = "apps/worker/prebuilds/$name"
+Invoke-WebRequest "https://github.com/frida/frida/releases/download/17.18.0/$name" -OutFile "$file.tmp" -ErrorAction Stop
+if ((Get-FileHash "$file.tmp" -Algorithm SHA256).Hash -ne '18f95da27b7ab90ad68801b5eaeab8879a4452e0e6879f5ef3f4da79b1041aab') {
+    throw 'Frida 文件校验失败'
+}
+Move-Item -LiteralPath "$file.tmp" -Destination $file -Force
+```
+
+重新构建 Worker 时，安装器会优先读取本地压缩包，无需解压。没有匹配的文件时，安装器会在线下载，失败后再尝试源码编译。源码编译仍需联网获取 Frida 工具链。
+
 ## 平台 MCP
 
 一个 Agent 只需配置一个 Streamable HTTP 地址 `http://127.0.0.1:3780/mcp`。端口随 Server 的 `port` 配置变化。已有支持 MCP 的 Worker 可以直接使用，无需重建。

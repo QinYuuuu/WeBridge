@@ -35,13 +35,15 @@ func TestWorkerImageBuild(t *testing.T) {
 	const local = "http://127.0.0.1:3780"
 	require.Equal(t, 404, call("POST", "{}", "http://other.test").Code)
 	require.Equal(t, 404, call("GET", "", "http://other.test").Code)
-	for _, body := range []string{`{"port":23100}`, `{"tag":"other"}`, `null`, `{}{}`} {
+	for _, body := range []string{`{"refresh_base":"yes"}`, `{"port":23100}`, `{"tag":"other"}`, `null`, `{}{}`} {
 		require.Equal(t, 400, call("POST", body, local).Code)
 	}
 	build.EXPECT().Status().Return(component.BuildStatus{State: "IDLE"}).Once()
 	checkResponse(t, call("GET", "", local), 200, map[string]any{"state": "IDLE", "log": ""})
-	build.EXPECT().Start(key).Return(component.BuildStatus{State: "RUNNING"}).Once()
+	build.EXPECT().Start(key, false).Return(component.BuildStatus{State: "RUNNING"}).Once()
 	checkResponse(t, call("POST", "{}", local), 202, map[string]any{"state": "RUNNING", "log": ""})
+	build.EXPECT().Start(key, true).Return(component.BuildStatus{State: "RUNNING"}).Once()
+	checkResponse(t, call("POST", `{"refresh_base":true}`, local), 202, map[string]any{"state": "RUNNING", "log": ""})
 	build.EXPECT().Status().Return(component.BuildStatus{State: "FAILED", Log: "build failed"}).Once()
 	checkResponse(t, call("GET", "", local), 200, map[string]any{"state": "FAILED", "log": "build failed"})
 

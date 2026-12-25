@@ -8,13 +8,15 @@
 
 镜像构建从 Amazon ECR Public 获取 Go、Node 和 Debian 基础镜像。Worker 在 `golang:1.26.12-bookworm` 阶段下载模块并编译，最终镜像只复制 Worker 可执行文件，不包含 Go 工具链。宿主机 Go 模块缓存和 `go env -w` 设置不会自动传入构建阶段，需保证容器构建环境能访问 Go 模块代理、npm/Yarn 包源、Debian 软件源和微信下载地址。无需提前构建或导入微信镜像。
 
-每次 WSLC 构建使用 `wslc build --no-cache`，需要访问 Debian 软件源和微信官网。[Dockerfile](../apps/worker/Dockerfile) 从官方地址下载并安装当前的 Linux x86_64 微信安装包，不固定 SHA-256、微信版本或 WMPF 版本。上游更新安装包后，重新构建会安装新版；小程序调试仍需匹配的调试器配置，详见[版本绑定](wmpf-debugger.zh-CN.md#版本绑定)。
+WSLC 和 Docker 共用一份 [Dockerfile](../apps/worker/Dockerfile)。`base` 阶段组装 Debian 运行依赖、微信、WMPFDebugger 和 MCP bridge。`runtime` 继承 `base`，加入启动脚本、Go Worker 和健康检查。控制中心只为最终镜像设置 `webridge/wechat:local` 标签，基础层由构建器缓存。
+
+默认构建使用 `--target runtime`，只改 Worker 时可复用基础层。缓存被清理、相关输入或上游镜像发生变化时，构建器会重建受影响的层。微信官方下载地址不带版本号，缓存命中时不会检查新版。点击 **更新基础镜像** 会追加 `--pull --no-cache`，重新下载微信并完整构建 Worker 镜像。小程序调试仍需与新版微信匹配的配置，详见[版本绑定](wmpf-debugger.zh-CN.md#版本绑定)。
 
 ### 使用 Docker
 
 在 `config.toml` 顶层设置 `runtime = "docker"`，确认 `docker info` 能连接本机 Linux 容器服务，然后从仓库根目录启动 Server。页面上的镜像构建、实例管理、预览、接管和 MCP 使用同一套入口。
 
-Docker 构建使用 `docker build --no-cache --progress plain --platform linux/amd64 --load`，将结果加载到当前 daemon 的镜像存储；参数见 [Docker 构建文档](https://docs.docker.com/reference/cli/docker/buildx/build/)。Worker 构建和运行均固定为 `linux/amd64`；ARM 主机需要额外的 amd64 模拟支持，微信和调试器在模拟环境中的兼容性尚未验证。
+Docker 默认使用 `docker build --progress plain --target runtime --platform linux/amd64 --load`，将结果加载到当前 daemon 的镜像存储。参数见 [Docker 构建文档](https://docs.docker.com/reference/cli/docker/buildx/build/)。Worker 构建和运行均固定为 `linux/amd64`。ARM 主机需要额外的 amd64 模拟支持，微信和调试器在模拟环境中的兼容性尚未验证。
 
 Docker 使用启动 Server 的终端中选定的 context / daemon。Server 必须能访问 daemon 发布到 `127.0.0.1` 的端口，不支持远程 Docker 主机。Server 仍在宿主机运行。Docker 与 WSLC 的镜像存储独立；默认数据库分别为 `.webridge/instances-docker.db` 和 `.webridge/instances-wslc.db`，切换运行时后需要分别构建镜像。自定义 `db_path` 时也应为不同运行时和 daemon 使用不同数据库。
 

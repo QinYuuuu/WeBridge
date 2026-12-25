@@ -100,9 +100,12 @@
     <dialog id="build-dialog" aria-labelledby="build-title">
       <h2 id="build-title" data-i18n="build.title">构建 Worker 镜像</h2>
       <p>
-        <span data-i18n="build.description">每次构建都会联网下载微信和系统依赖，重新生成</span>
+        <span data-i18n="build.description">默认复用缓存，构建</span>
         <code>webridge/wechat:local</code
         ><span data-i18n="build.descriptionEnd">。已有容器继续使用原镜像。</span>
+      </p>
+      <p data-i18n="build.refreshHint">
+        首次构建或更新基础镜像时会联网下载微信和依赖，再构建 Worker。
       </p>
       <p id="build-status" role="status"></p>
       <pre
@@ -115,6 +118,7 @@
       <p id="build-error" role="alert" hidden></p>
       <div class="actions">
         <button id="build-close" data-i18n="action.close">关闭</button>
+        <button id="build-refresh" disabled data-i18n="build.refresh">更新基础镜像</button>
         <button class="primary" id="build-start" disabled data-i18n="build.start">开始构建</button>
       </div>
     </dialog>

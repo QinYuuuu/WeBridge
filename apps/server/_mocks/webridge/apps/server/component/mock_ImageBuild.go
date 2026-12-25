@@ -53,17 +53,17 @@ func (_c *MockImageBuild_Close_Call) RunAndReturn(run func()) *MockImageBuild_Cl
 	return _c
 }
 
-// Start provides a mock function with given fields: key
-func (_m *MockImageBuild) Start(key string) component.BuildStatus {
-	ret := _m.Called(key)
+// Start provides a mock function with given fields: key, refreshBase
+func (_m *MockImageBuild) Start(key string, refreshBase bool) component.BuildStatus {
+	ret := _m.Called(key, refreshBase)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Start")
 	}
 
 	var r0 component.BuildStatus
-	if rf, ok := ret.Get(0).(func(string) component.BuildStatus); ok {
-		r0 = rf(key)
+	if rf, ok := ret.Get(0).(func(string, bool) component.BuildStatus); ok {
+		r0 = rf(key, refreshBase)
 	} else {
 		r0 = ret.Get(0).(component.BuildStatus)
 	}
@@ -78,13 +78,14 @@ type MockImageBuild_Start_Call struct {
 
 // Start is a helper method to define mock.On call
 //   - key string
-func (_e *MockImageBuild_Expecter) Start(key interface{}) *MockImageBuild_Start_Call {
-	return &MockImageBuild_Start_Call{Call: _e.mock.On("Start", key)}
+//   - refreshBase bool
+func (_e *MockImageBuild_Expecter) Start(key interface{}, refreshBase interface{}) *MockImageBuild_Start_Call {
+	return &MockImageBuild_Start_Call{Call: _e.mock.On("Start", key, refreshBase)}
 }
 
-func (_c *MockImageBuild_Start_Call) Run(run func(key string)) *MockImageBuild_Start_Call {
+func (_c *MockImageBuild_Start_Call) Run(run func(key string, refreshBase bool)) *MockImageBuild_Start_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(string))
+		run(args[0].(string), args[1].(bool))
 	})
 	return _c
 }
@@ -94,7 +95,7 @@ func (_c *MockImageBuild_Start_Call) Return(_a0 component.BuildStatus) *MockImag
 	return _c
 }
 
-func (_c *MockImageBuild_Start_Call) RunAndReturn(run func(string) component.BuildStatus) *MockImageBuild_Start_Call {
+func (_c *MockImageBuild_Start_Call) RunAndReturn(run func(string, bool) component.BuildStatus) *MockImageBuild_Start_Call {
 	_c.Call.Return(run)
 	return _c
 }

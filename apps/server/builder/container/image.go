@@ -13,34 +13,23 @@ import (
 	"time"
 )
 
-// BuildWorkerImage runs from the repository root, forwarding command output.
-// The Worker owns its build inputs through its context manifest.
-func BuildWorkerImage(ctx context.Context, output io.Writer) error {
-	const dockerfile = "apps/worker/Dockerfile"
-	if _, err := os.Stat(dockerfile); err != nil {
-		return fmt.Errorf("start the control center from the repository root: %w", err)
-	}
-	dir, err := os.MkdirTemp("", "webridge-worker-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
+const workerDockerfile = "apps/worker/Dockerfile"
 
-	if err := stageBuildContext("apps/worker/build-context.json", dir); err != nil {
-		return fmt.Errorf("prepare Worker image build context: %w", err)
+// Both builders resolve the base stage from the same Dockerfile. A refresh
+// must rerun the WeChat download even when its unversioned URL is unchanged.
+func workerBuildArgs(cli, dir string, refreshBase bool) []string {
+	args := []string{"build", "--progress", "plain", "--target", "runtime"}
+	if refreshBase {
+		args = append(args, "--pull", "--no-cache")
 	}
-
-	pack := exec.CommandContext(ctx, "wslc.exe", "build", "--no-cache", "--progress", "plain",
-		"-f", dockerfile, "-t", workerImage, dir)
-	pack.Stdout, pack.Stderr = output, output
-	pack.WaitDelay = 3 * time.Second
-	return pack.Run()
+	if cli == "docker" {
+		args = append(args, "--platform", "linux/amd64", "--load")
+	}
+	return append(args, "-f", workerDockerfile, "-t", workerImage, dir)
 }
 
-// BuildDockerWorkerImage loads the Linux amd64 image into the selected daemon.
-func BuildDockerWorkerImage(ctx context.Context, output io.Writer) error {
-	const dockerfile = "apps/worker/Dockerfile"
-	if _, err := os.Stat(dockerfile); err != nil {
+func buildWorkerImage(ctx context.Context, output io.Writer, cli string, refreshBase bool) error {
+	if _, err := os.Stat(workerDockerfile); err != nil {
 		return fmt.Errorf("start the control center from the repository root: %w", err)
 	}
 	dir, err := os.MkdirTemp("", "webridge-worker-*")
@@ -53,8 +42,7 @@ func BuildDockerWorkerImage(ctx context.Context, output io.Writer) error {
 		return fmt.Errorf("prepare Worker image build context: %w", err)
 	}
 
-	pack := exec.CommandContext(ctx, "docker", "build", "--no-cache", "--progress", "plain",
-		"--platform", "linux/amd64", "--load", "-f", dockerfile, "-t", workerImage, dir)
+	pack := exec.CommandContext(ctx, cli, workerBuildArgs(cli, dir, refreshBase)...)
 	pack.Stdout, pack.Stderr = output, output
 	pack.WaitDelay = 3 * time.Second
 	return pack.Run()

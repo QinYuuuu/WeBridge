@@ -37,7 +37,7 @@ try {
     await page.route('**/v1/worker-image/build', (route) => {
       const post = route.request().method() === 'POST'
       if (post) {
-        assert.deepEqual(route.request().postDataJSON(), {})
+        assert.deepEqual(route.request().postDataJSON(), starts === 2 ? { refresh_base: true } : {})
         assert(route.request().headers()['idempotency-key'])
         starts++
         state = 'RUNNING'
@@ -57,6 +57,7 @@ try {
     await page.getByText('WSLC <step> RUNNING').waitFor()
     assert.equal(starts, 1)
     assert(await page.locator('#build-start').isDisabled())
+    assert(await page.locator('#build-refresh').isDisabled())
     await click('关闭')
     await page.setViewportSize({ width: 375, height: 800 })
     await page.reload()
@@ -70,6 +71,12 @@ try {
     state = 'SUCCEEDED'
     await page.getByText(/构建成功/).waitFor()
     assert.equal(starts, 2)
+    await click('更新基础镜像')
+    await page.getByText('WSLC <step> RUNNING').waitFor()
+    assert.equal(starts, 3)
+    assert(await page.locator('#build-start').isDisabled())
+    state = 'SUCCEEDED'
+    await page.getByText(/构建成功/).waitFor()
     await click('关闭')
     await page.unroute('**/v1/worker-image/build')
     await page.unroute('**/v1/instances')

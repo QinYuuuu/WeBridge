@@ -45,11 +45,11 @@ func TestInstanceConsole(t *testing.T) {
 	})
 	testutil.InitDB(t, ":memory:")
 	c := component.NewInstanceComponentWithRuntime(runtime, "")
-	runBrowser(t, c, "mock")
+	runBrowser(t, c, nil, "mock")
 }
 
-func runBrowser(t *testing.T, c component.Instance, mode string) {
-	api := router.NewWithHandler(handler.NewTestInstanceHandler(c, component.NewImageBuild(), mode))
+func runBrowser(t *testing.T, c component.Instance, build component.ImageBuild, mode string) {
+	api := router.NewWithHandler(handler.NewTestInstanceHandler(c, build, mode))
 	defer api.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})

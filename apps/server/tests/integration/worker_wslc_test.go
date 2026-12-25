@@ -34,7 +34,7 @@ func TestWSLCWorker(t *testing.T) {
 	require.NoError(t, err)
 	ctx := t.Context()
 	closeDB := testutil.InitDB(t, cfg.DBPath)
-	initial, err := component.NewInstanceComponent(cfg)
+	initial, _, err := component.NewWorkerComponents(cfg)
 	require.NoError(t, err)
 	instance, err := initial.Create(ctx, uuid.NewString(), "worker test", false)
 	require.NoError(t, err)
@@ -45,7 +45,7 @@ func TestWSLCWorker(t *testing.T) {
 
 	// Reopen the same SQLite file to recover the pending start.
 	testutil.InitDB(t, cfg.DBPath)
-	c, err := component.NewInstanceComponent(cfg)
+	c, _, err := component.NewWorkerComponents(cfg)
 	require.NoError(t, err)
 	rt := container.NewWSLC()
 	spec := container.Spec{InstanceID: instance.ID}

@@ -23,7 +23,7 @@ func TestWSLCPreview(t *testing.T) {
 	path := t.TempDir() + "/browser.db"
 	cfg := &config.Config{Runtime: "wslc", DBPath: path, WorkerAPIKey: uuid.NewString(), MCPToken: uuid.NewString()}
 	closeDB := testutil.InitDB(t, path)
-	c, err := component.NewInstanceComponent(cfg)
+	c, build, err := component.NewWorkerComponents(cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		// runBrowser closes its controller even on failure.
@@ -41,5 +41,5 @@ func TestWSLCPreview(t *testing.T) {
 			require.Empty(t, items, "deleted instances must stay hidden after reopening the database")
 		}
 	})
-	runBrowser(t, c, "wslc")
+	runBrowser(t, c, build, "wslc")
 }

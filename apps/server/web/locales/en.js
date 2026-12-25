@@ -74,7 +74,10 @@ export default {
   'fault.INTERNAL_ERROR': 'An internal server error occurred. Try again later.',
   'fault.request': 'The request failed. Check your connection and try again.',
   'build.title': 'Build Worker image',
-  'build.description': 'Each build downloads WeChat and system dependencies to rebuild',
+  'build.description': 'By default, the build reuses cached layers to create',
+  'build.refreshHint':
+    'The first build and each base image refresh download WeChat and its dependencies, then build the Worker.',
+  'build.refresh': 'Refresh base image',
   'build.descriptionEnd': '. Existing containers keep their original image.',
   'build.log': 'Build log',
   'build.progress': 'View build progress',
