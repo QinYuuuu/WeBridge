@@ -6,11 +6,24 @@
 
 安装 WSLC 或本机 Docker Engine / Docker Desktop（Linux 容器模式，需安装 Docker CLI 和 Buildx）。如果使用 `go run` 启动或自行编译 Server，还需要安装 [go.work](../go.work) 指定的 Go 工具链；已有编译好的 Server 程序时，构建 Worker 镜像不依赖宿主机 Go。两种方式都需从仓库根目录启动，并保留 `apps/worker/`、`third_party/` 中的构建源码。
 
-镜像构建从 Amazon ECR Public 获取 Go、Node 和 Debian 基础镜像。Worker 在 `golang:1.26.12-bookworm` 阶段下载模块并编译，最终镜像只复制 Worker 可执行文件，不包含 Go 工具链。宿主机 Go 模块缓存和 `go env -w` 设置不会自动传入构建阶段，需保证容器构建环境能访问 Go 模块代理、npm/Yarn 包源、Debian 软件源和微信下载地址。无需提前构建或导入微信镜像。
+Worker 在 `golang:1.26.12-bookworm` 阶段下载模块并编译，最终镜像只复制 Worker 可执行文件，不包含 Go 工具链。宿主机 Go 模块缓存和 `go env -w` 设置不会自动传入构建阶段，需保证容器构建环境能访问 Go 模块代理、npm/Yarn 包源、Debian 软件源和微信下载地址。无需提前构建或导入微信镜像。
 
 WSLC 和 Docker 共用一份 [Dockerfile](../apps/worker/Dockerfile)。`base` 阶段组装 Debian 运行依赖、微信、WMPFDebugger 和 MCP bridge。`runtime` 继承 `base`，加入启动脚本、Go Worker 和健康检查。控制中心只为最终镜像设置 `webridge/wechat:local` 标签，基础层由构建器缓存。
 
 默认构建使用 `--target runtime`，只改 Worker 时可复用基础层。缓存被清理、相关输入或上游镜像发生变化时，构建器会重建受影响的层。微信官方下载地址不带版本号，缓存命中时不会检查新版。点击 **更新基础镜像** 会追加 `--pull --no-cache`，重新下载微信并完整构建 Worker 镜像。小程序调试仍需与新版微信匹配的配置，详见[版本绑定](wmpf-debugger.zh-CN.md#版本绑定)。
+
+### 基础镜像源
+
+控制中心默认依次尝试 Amazon ECR Public、[DaoCloud](https://github.com/DaoCloud/public-image-mirror) 和[毫秒镜像](https://1ms.run/guide/panel)。当构建器报告基础镜像拉取失败时，控制中心等待 1 秒再切换到第二个源，再次失败则等待 2 秒后尝试第三个源。后续等待时间逐次翻倍，最长 8 秒。每个地址按列表顺序尝试一次，所有阶段一起切换，镜像标签保持不变。构建日志会显示当前源和重试时间。
+
+要优先使用国内源，可在 `config.toml` 的 `[build]` 段设置 `image_sources`，然后重启控制中心。
+
+```toml
+[build]
+image_sources = ["docker.m.daocloud.io/library", "docker.1ms.run/library", "public.ecr.aws/docker/library"]
+```
+
+该列表覆盖默认值。只填写可信任的仓库前缀，省略协议、凭据和末尾的斜杠。只配置一个源即可禁用切换。直接运行 Docker 或 WSLC 构建命令时，可用 `--build-arg IMAGE_SOURCE=docker.m.daocloud.io/library` 选择单个源。自动切换由控制中心执行，仅适用于 `FROM` 基础镜像，APT、Go、npm、Yarn 和其他下载仍使用各自的源。
 
 ### 使用 Docker
 

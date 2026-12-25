@@ -1,6 +1,9 @@
+# The control center can retry with another registry and namespace.
+ARG IMAGE_SOURCE=public.ecr.aws/docker/library
+
 # Build the Worker entirely inside the image. Keep the Go version in sync with
 # apps/worker/go.mod; only the executable is copied into the runtime stage.
-FROM public.ecr.aws/docker/library/golang:1.26.12-bookworm AS worker-build
+FROM ${IMAGE_SOURCE}/golang:1.26.12-bookworm AS worker-build
 WORKDIR /src
 ENV GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOWORK=off GOTOOLCHAIN=local
 COPY worker/go.mod worker/go.sum ./
@@ -10,7 +13,7 @@ RUN go build -mod=readonly -trimpath -buildvcs=false -o /out/webridge-worker .
 
 # Build the Linux x64 WMPF debugger (single executable, embeds Frida and the
 # per-version hook configs). The Node 24 image already includes Yarn Classic.
-FROM public.ecr.aws/docker/library/node:24-bookworm-slim AS wmpfdebugger
+FROM ${IMAGE_SOURCE}/node:24-bookworm-slim AS wmpfdebugger
 # Frida falls back to a native build when its prebuilt binding is unavailable.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates git build-essential python3 pkg-config ninja-build \
@@ -31,7 +34,7 @@ COPY wmpfdebugger/ ./
 RUN yarn build && ./dist/wmpfdebugger --help >/dev/null
 
 # Build the MCP bridge and keep only its production dependencies.
-FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS wmpf-mcp
+FROM ${IMAGE_SOURCE}/node:22-bookworm-slim AS wmpf-mcp
 WORKDIR /src
 COPY wmpf-mcp-bridge/package.json wmpf-mcp-bridge/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -39,7 +42,7 @@ COPY wmpf-mcp-bridge/ ./
 RUN npm run build && npm prune --omit=dev
 
 # Shared WeChat environment. Keep Worker sources out of the base layers.
-FROM public.ecr.aws/docker/library/debian:bookworm-slim AS base
+FROM ${IMAGE_SOURCE}/debian:bookworm-slim AS base
 
 # The upstream package only declares its font dependency.
 RUN apt-get update && apt-get install -y --no-install-recommends \

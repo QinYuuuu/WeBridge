@@ -47,7 +47,7 @@ func TestWSLCWorker(t *testing.T) {
 	testutil.InitDB(t, cfg.DBPath)
 	c, _, err := component.NewWorkerComponents(cfg)
 	require.NoError(t, err)
-	rt := container.NewWSLC()
+	rt := container.NewWSLC(cfg)
 	spec := container.Spec{InstanceID: instance.ID}
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)

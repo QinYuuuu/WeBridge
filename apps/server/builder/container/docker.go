@@ -11,18 +11,20 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"webridge/apps/server/common/config"
 )
 
-type docker struct{}
+type docker struct{ imageSources []string }
 
 // NewDocker uses the local Docker CLI and its selected daemon. The daemon's
 // published loopback ports must be reachable from the control center.
-func NewDocker() Runtime {
-	return &docker{}
+func NewDocker(cfg *config.Config) Runtime {
+	return &docker{imageSources: cfg.Build.ImageSources}
 }
 
-func (*docker) BuildImage(ctx context.Context, output io.Writer, refreshBase bool) error {
-	return buildWorkerImage(ctx, output, "docker", refreshBase)
+func (d *docker) BuildImage(ctx context.Context, output io.Writer, refreshBase bool) error {
+	return buildWorkerImage(ctx, output, "docker", refreshBase, d.imageSources)
 }
 
 func runDocker(ctx context.Context, args ...string) (string, error) {

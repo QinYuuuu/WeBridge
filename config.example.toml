@@ -10,6 +10,11 @@ db_path = ""
 WEBRIDGE_API_KEY = ""
 MCP_TOKEN = ""
 
+[build]
+# Optional ordered list of trusted base image sources. Defaults shown below.
+# Use registry/path without a scheme, credentials or trailing slash.
+# image_sources = ["public.ecr.aws/docker/library", "docker.m.daocloud.io/library", "docker.1ms.run/library"]
+
 [network]
 # "host" keeps the default container network and loopback port mappings.
 # WSLC supports host only. Docker "internal" is reserved for a future release.

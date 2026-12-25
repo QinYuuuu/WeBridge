@@ -9,19 +9,21 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"webridge/apps/server/common/config"
 )
 
 const workerImage = "webridge/wechat:local"
 
-type wslc struct{}
+type wslc struct{ imageSources []string }
 
 // NewWSLC uses the native WSL container CLI and its image store.
-func NewWSLC() Runtime {
-	return &wslc{}
+func NewWSLC(cfg *config.Config) Runtime {
+	return &wslc{imageSources: cfg.Build.ImageSources}
 }
 
-func (*wslc) BuildImage(ctx context.Context, output io.Writer, refreshBase bool) error {
-	return buildWorkerImage(ctx, output, "wslc.exe", refreshBase)
+func (w *wslc) BuildImage(ctx context.Context, output io.Writer, refreshBase bool) error {
+	return buildWorkerImage(ctx, output, "wslc.exe", refreshBase, w.imageSources)
 }
 
 func runWSLC(ctx context.Context, args ...string) (string, error) {

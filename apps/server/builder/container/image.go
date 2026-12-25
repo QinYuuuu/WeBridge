@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -17,7 +18,7 @@ const workerDockerfile = "apps/worker/Dockerfile"
 
 // Both builders resolve the base stage from the same Dockerfile. A refresh
 // must rerun the WeChat download even when its unversioned URL is unchanged.
-func workerBuildArgs(cli, dir string, refreshBase bool) []string {
+func workerBuildArgs(cli, dir string, refreshBase bool, source string) []string {
 	args := []string{"build", "--progress", "plain", "--target", "runtime"}
 	if refreshBase {
 		args = append(args, "--pull", "--no-cache")
@@ -25,10 +26,10 @@ func workerBuildArgs(cli, dir string, refreshBase bool) []string {
 	if cli == "docker" {
 		args = append(args, "--platform", "linux/amd64", "--load")
 	}
-	return append(args, "-f", workerDockerfile, "-t", workerImage, dir)
+	return append(args, "--build-arg", "IMAGE_SOURCE="+source, "-f", workerDockerfile, "-t", workerImage, dir)
 }
 
-func buildWorkerImage(ctx context.Context, output io.Writer, cli string, refreshBase bool) error {
+func buildWorkerImage(ctx context.Context, output io.Writer, cli string, refreshBase bool, sources []string) error {
 	if _, err := os.Stat(workerDockerfile); err != nil {
 		return fmt.Errorf("start the control center from the repository root: %w", err)
 	}
@@ -42,10 +43,75 @@ func buildWorkerImage(ctx context.Context, output io.Writer, cli string, refresh
 		return fmt.Errorf("prepare Worker image build context: %w", err)
 	}
 
-	pack := exec.CommandContext(ctx, cli, workerBuildArgs(cli, dir, refreshBase)...)
-	pack.Stdout, pack.Stderr = output, output
-	pack.WaitDelay = 3 * time.Second
-	return pack.Run()
+	return buildWithSources(ctx, output, sources, func(source string, log io.Writer) error {
+		pack := exec.CommandContext(ctx, cli, workerBuildArgs(cli, dir, refreshBase, source)...)
+		pack.Stdout, pack.Stderr = log, log
+		pack.WaitDelay = 3 * time.Second
+		return pack.Run()
+	})
+}
+
+func buildWithSources(ctx context.Context, output io.Writer, sources []string, build func(string, io.Writer) error) error {
+	if len(sources) == 0 {
+		sources = []string{"public.ecr.aws/docker/library", "docker.m.daocloud.io/library", "docker.1ms.run/library"}
+	}
+	delay := time.Second
+	for i, source := range sources {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		fmt.Fprintf(output, "Worker base images (%d/%d): %s\n", i+1, len(sources), source)
+		var tail buildTail
+		err := build(source, io.MultiWriter(output, &tail))
+		if err == nil || i+1 == len(sources) || !tail.pullFailed(source) {
+			return err
+		}
+		fmt.Fprintf(output, "\nBase image pull failed. Retrying with %s in %s.\n", sources[i+1], delay)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+		delay = min(delay*2, 8*time.Second)
+	}
+	return nil
+}
+
+// Keep only the end of each attempt. BuildKit prints the failed operation
+// after the progress log, which can also contain successful pulls.
+type buildTail []byte
+
+func (t *buildTail) Write(p []byte) (int, error) {
+	const limit = 16 << 10
+	n := len(p)
+	if n >= limit {
+		*t = append((*t)[:0], p[n-limit:]...)
+	} else {
+		*t = append((*t)[max(0, len(*t)+n-limit):], p...)
+	}
+	return n, nil
+}
+
+func (t buildTail) pullFailed(source string) bool {
+	log := string(t)
+	const marker = "failed to solve: "
+	i := strings.LastIndex(log, marker)
+	if i < 0 {
+		return false
+	}
+	reason, _, _ := strings.Cut(log[i+len(marker):], "\n")
+	// Buildx may include a gRPC status before the failing image reference.
+	if status, detail, ok := strings.Cut(reason, ": "); ok {
+		switch status {
+		case "DeadlineExceeded", "Unavailable", "NotFound", "ResourceExhausted", "Unknown":
+			reason = detail
+		}
+	}
+	return strings.HasPrefix(reason, source+"/") ||
+		strings.HasPrefix(reason, "failed to resolve source metadata for ") ||
+		strings.HasPrefix(reason, "failed to resolve reference ") ||
+		strings.HasPrefix(reason, "failed to copy: httpReadSeeker:") ||
+		strings.HasPrefix(reason, "failed to authorize: failed to fetch ")
 }
 
 // stageBuildContext copies only declared inputs. Source paths are relative to
