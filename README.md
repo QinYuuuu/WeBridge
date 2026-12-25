@@ -16,7 +16,6 @@ WeBridge lets you manage multiple isolated WeChat for Linux instances in a brows
 | Mini Program debugging | Run WMPFDebugger and its MCP bridge in each Worker; optionally enable protocol debug logs when creating an instance |
 | Multi-instance MCP | Connect an AI agent to one endpoint, discover available Worker tools and select their target with `instance_id` |
 | Image builds | Build the local Worker image from the console and follow build progress and logs |
-| English and Chinese UI | Switch languages without reloading the page; the browser remembers your choice |
 
 WeChat sign-in and phone confirmation remain manual. Login status reflects the observed WeChat window; verify the account in WeChat. Mini Program debugging depends on a debugger configuration matching the installed WeChat/WMPF version.
 
