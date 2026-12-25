@@ -49,6 +49,8 @@ codex mcp add webridge --url http://127.0.0.1:3780/mcp
 | `list_instances` | `{}` | 列出实例 ID、名称、运行状态和运行代次 |
 | `get_instance` | `instance_id` | 查询实时登录状态和 bridge 端口是否已发布 |
 | `wmpf_status` | `instance_id` | 调用对应 Worker 的 `status` 工具，返回实例 ID、运行代次、CDP 连接和 appservice 选择状态 |
+| `list_miniapps` | `instance_id` | 列出当前实例打开的小程序页面，包含 `app_id`、标题、就绪状态和是否为默认目标 |
+| `select_miniapp` | `instance_id`、`app_id` | 将已就绪的小程序固定为该实例默认目标，传 JSON `null` 恢复自动选择 |
 | Worker 原有工具，如 `wmpf_start`、`runtime_eval_appservice`、`get_all_requests` | 原参数 + `instance_id` | 去掉用于路由的 `instance_id`，把其余参数转发给指定 Worker，原样返回工具结果 |
 
 可以直接告诉 Agent “列出 WeBridge 实例，按实例名称汇总 A 和 B 的登录状态和 CDP 连接状态。”
@@ -84,6 +86,25 @@ Worker 启动 bridge 时设置 `WMPF_AUTO_CDP_URL=ws://127.0.0.1:62000`。即使
 
 上下文销毁后，bridge 会清除失效的选择并重新查找。小程序关闭导致 CDP 断开时会重新连接，等待下一次打开。旧版 Worker 没有状态字段，需要在页面打开后手动调用 `wmpf_start`。更新时请重启新版控制中心，重新构建 Worker 镜像并创建新实例，已有容器会继续使用原镜像。
 
+## 同一微信实例打开多个小程序
+
+先调用 `list_miniapps`，从 `items` 里选取状态为 `READY` 的 `app_id`。多个小程序可能有相同的 `contextId`，bridge 会同时使用各自的 CDP 会话定位上下文。列表只包含能从 `servicewechat.com` 的 `page-frame.html` 地址识别 AppID 的页面。
+
+并发操作时推荐每次直接传入 `app_id`。例如只查询指定小程序的路由，可以使用以下 MCP 调用，将示例 ID 替换为实际值。
+
+```json
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"miniapp_get_routes","arguments":{"instance_id":"inst_123","app_id":"wx1234567890abcdef"}}}
+```
+
+单次指定不会改变默认目标。要让省略 `app_id` 的后续调用固定使用同一小程序，可调用 `select_miniapp`。这个选择由同一 Worker 的所有 MCP 客户端共享。关闭固定的小程序后，bridge 等待相同 AppID 重新打开，期间可显式指定其他 AppID。切换失败保留原选择。用 `wmpf_status` 查看当前选中的 `selected_app_id` 和固定的 `pinned_app_id`，没有相应值时字段可省略。
+
+```json
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"select_miniapp","arguments":{"instance_id":"inst_123","app_id":"wx1234567890abcdef"}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"select_miniapp","arguments":{"instance_id":"inst_123","app_id":null}}}
+```
+
+`wmpf_start`、`runtime_eval_appservice`、`runtime_eval`、`miniapp_*`、请求和控制台查询等工具支持可选的 `app_id`，完整参数以 `tools/list` 为准。请求记录、控制台事件和路由遍历进度按会话区分。需要请求 hook 时，在目标小程序上分别启用。切换默认目标不会迁移 hook，运行时重建后需重新启用。原始 `cdp_call` 和 `cdp_call_target` 继续使用显式会话或目标 ID。
+
 ## 直连单个 Worker
 
 新建实例并启动后，用详情接口取得 MCP 地址：
@@ -118,7 +139,7 @@ tool_timeout_sec = 60
 
 4. 登录微信并打开小程序，调用 `status` 查看 `appserviceState`。状态为 `READY` 即可使用。若需要被动请求 hook，调用 `wmpf_start`。
 
-一个 bridge 进程同一时刻只连一条 CDP，因此一个实例对应一个 MCP 地址；同一实例上的多个 MCP 客户端共享 bridge 的全局状态（选中的 context、请求缓冲、hook）。需要隔离时使用不同实例。
+一个实例对应一个 MCP 地址。bridge 通过一条 CDP 连接管理多个小程序会话。多个 MCP 客户端可访问同一实例的所有小程序，`app_id` 只用于选择目标。需要账号或权限隔离时请使用不同实例。
 
 ## 容器内的进程与权限
 
@@ -161,6 +182,7 @@ Invoke-RestMethod "$base/v1/wmpf/status" -Authentication Bearer -Token (Read-Hos
 | `attached=false`、日志有 `version config not found` | WMPF 版本与 `addresses.<version>.json` 不匹配 |
 | `cdp_ready=false` | CDP 端口还未监听，检查微信登录状态、WeChatAppEx 进程及调试器日志 |
 | `mcp_ready=false` | bridge 启动失败；检查容器日志里的 Node/MCP 报错 |
+| `cdp_connected=true`，但一直找不到 AppService | `page-frame.html` 的默认上下文可能只有外层文档。bridge 会优先检查该页面的所有执行上下文，未找到时会刷新该会话的 Runtime 订阅（每 15 秒最多一次），再尝试其他目标。可用 `wmpf_status` 和 `miniapp_get_routes` 验证恢复情况 |
 | 详情里没有 `wmpf` | 实例是未包含调试能力的旧容器；删除后重新创建 |
 
 ## 安全边界

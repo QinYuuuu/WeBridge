@@ -31,11 +31,13 @@ func (p *PlatformMCP) openBridge(ctx context.Context, item types.Instance) (buil
 }
 
 type bridgeStatus struct {
-	Instance   string `json:"instance_id"`
-	Generation int    `json:"session_generation"`
-	Connected  bool   `json:"cdp_connected"`
-	AppService bool   `json:"appservice_selected"`
-	State      string `json:"appservice_state,omitempty"`
+	Instance      string `json:"instance_id"`
+	Generation    int    `json:"session_generation"`
+	Connected     bool   `json:"cdp_connected"`
+	AppService    bool   `json:"appservice_selected"`
+	State         string `json:"appservice_state,omitempty"`
+	SelectedAppID string `json:"selected_app_id,omitempty"`
+	PinnedAppID   string `json:"pinned_app_id,omitempty"`
 }
 
 func (p *PlatformMCP) status(ctx context.Context, _ *mcp.CallToolRequest, in instanceInput) (*mcp.CallToolResult, bridgeStatus, error) {
@@ -58,10 +60,12 @@ func (p *PlatformMCP) status(ctx context.Context, _ *mcp.CallToolRequest, in ins
 	// The bundled TypeScript bridge returns JSON text, including for tool failures.
 	content, ok := result.Content[0].(*mcp.TextContent)
 	var status struct {
-		OK        bool      `json:"ok"`
-		Connected *bool     `json:"cdpConnected"`
-		Selected  *struct{} `json:"appserviceSelected"`
-		State     string    `json:"appserviceState"`
+		OK            bool      `json:"ok"`
+		Connected     *bool     `json:"cdpConnected"`
+		Selected      *struct{} `json:"appserviceSelected"`
+		State         string    `json:"appserviceState"`
+		SelectedAppID string    `json:"selected_app_id"`
+		PinnedAppID   string    `json:"pinned_app_id"`
 	}
 	if !ok || json.Unmarshal([]byte(content.Text), &status) != nil || !status.OK || status.Connected == nil {
 		return nil, bridgeStatus{}, buildermcp.ErrUnavailable
@@ -71,5 +75,9 @@ func (p *PlatformMCP) status(ctx context.Context, _ *mcp.CallToolRequest, in ins
 	default:
 		status.State = "" // Older bridges provide only the two flags.
 	}
-	return nil, bridgeStatus{item.ID, item.Generation, *status.Connected, status.Selected != nil, status.State}, nil
+	return nil, bridgeStatus{
+		Instance: item.ID, Generation: item.Generation, Connected: *status.Connected,
+		AppService: status.Selected != nil, State: status.State,
+		SelectedAppID: status.SelectedAppID, PinnedAppID: status.PinnedAppID,
+	}, nil
 }
