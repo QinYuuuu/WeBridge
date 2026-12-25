@@ -103,7 +103,13 @@ Set two independent random credentials in the file, or use the environment-varia
 
 **Optional Worker proxy.** A non-empty `WEBRIDGE_PROXY_URL` environment variable overrides `network.proxy`. Omitting `network.proxy` keeps support for the legacy top-level `WEBRIDGE_PROXY_URL`. Include the port and omit credentials. Inside a container, `127.0.0.1` refers to that container.
 
-When configured, the boot script uses `NET_ADMIN` to set up forwarding before dropping privileges and starting WeChat. Outbound IPv4 TCP connections must use the proxy, even if it goes offline. External IPv6 TCP is blocked. UDP and ordinary DNS queries stay outside the proxy. **Each instance keeps its original setting.** After a change, restart the control center and create a new instance. Rebuild older Worker images that lack proxy support first.
+**Windows + WSLC example.** If your MITM proxy on Windows supports HTTP CONNECT and listens on `0.0.0.0:8083`, set `proxy` in the existing `[network]` section of `config.toml` as shown below. The listen address `0.0.0.0` covers all IPv4 interfaces. The Worker can reach the proxy through [WSLC's default hostname for the Windows host](https://learn.microsoft.com/en-us/windows/wsl/wsl-container-settings), `host.wslc.internal`, without needing the host's LAN IP address.
+
+```toml
+proxy = "http://host.wslc.internal:8083"
+```
+
+When configured, the boot script uses `NET_ADMIN` to set up forwarding before dropping privileges and starting WeChat. Outbound IPv4 TCP connections must use the proxy, even if it goes offline. External IPv6 TCP is blocked. UDP and ordinary DNS queries stay outside the proxy. **Each instance keeps its original setting.** After a change, restart the control center and create a new instance.
 
 ### 3. Start the control center
 
