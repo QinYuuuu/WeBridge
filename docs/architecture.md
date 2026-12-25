@@ -14,7 +14,7 @@ WeBridge 用一个控制中心管理多个微信实例。**每个运行中的实
 | 登录与预览 | `RUNNING` 表示进程和显示健康。[Worker](wechat-launch.zh-CN.md#worker-http) 根据微信窗口属性推断登录状态。开启预览后，控制中心识别 PNG 中可见的登录码并转发画面 | 验证首次登录、重建后重新登录和双实例隔离 |
 | 自动化 | [模拟会话路由](../tests/integration/session-routes.ts) 仅供回归测试 | 先验证 Linux 能力，随后接入受限任务和 MCP |
 
-当前没有 Compose 部署。[兼容性档案](../configs/profiles/compatibility.example.json) 仍未验证。
+当前没有 Compose 部署。
 
 ## 2. 组件与部署
 
@@ -131,7 +131,7 @@ Windows 默认通过原生 `wslc.exe` 执行 [`container.Runtime`](../apps/serve
 | L2 小程序操作 | 在已打开的小程序上明确绑定目标并完成经审核的有限操作 |
 | L3 端到端 | 从已登录微信自动打开指定小程序、核对目标、执行限定任务并验证结果。仍需人工打开小程序的环境最多评为 L2 |
 
-[内部契约](../packages/contracts/src/index.ts) 和 [兼容性档案](../configs/profiles/compatibility.example.json) 定义能力名称。每项能力记录版本、架构、验证时间、证据、限制和失败原因。分别核对微信主进程和 WMPF 运行环境。状态取 `verified`、`unverified`、`unsupported` 或 `degraded`，仅 `verified` 且满足授权约束时可以执行。镜像、客户端或运行时变更时撤下受影响的能力，重新验证。
+[内部契约](../packages/contracts/src/index.ts) 定义能力名称。[模拟适配器](../packages/adapter-mock/src/index.ts) 提供静态校验用的能力记录。每项能力记录版本、架构、验证时间、证据、限制和失败原因。分别核对微信主进程和 WMPF 运行环境。状态取 `verified`、`unverified`、`unsupported` 或 `degraded`，仅 `verified` 且满足授权约束时可以执行。镜像、客户端或运行时变更时撤下受影响的能力，重新验证。
 
 | 适配器 | 独立验证的能力 |
 | --- | --- |
@@ -255,7 +255,7 @@ Windows 默认通过原生 `wslc.exe` 执行 [`container.Runtime`](../apps/serve
 
 下表沿用 2026-12-22 的资料索引，保留旧稿编号。WMPF、Windows 进程桥接、Wine 和 MCP 项目均为调研参考。选型时需记录精确版本并独立验证，不能据此宣称 Linux 容器可用。
 
-旧稿记录了几项影响选型的限制。WMPFDebugger 的运行时连接和目标选择需按版本复核（R01–R04）。wxbot 的 Wine + Xvfb 镜像与原生 Linux 微信采用不同的运行环境（R05–R06）。wxhook 对应的 Windows 客户端版本只作为兼容性档案示例（R07）。旧稿审阅的 WeChatFerry 客户端中，`get_qrcode()` 会发起刷新，不能用于只读轮询（R08–R09）。wmpf-mcp 的工具权限需按平台授权重新审查（R10）。
+旧稿记录了几项影响选型的限制。WMPFDebugger 的运行时连接和目标选择需按版本复核（R01–R04）。wxbot 的 Wine + Xvfb 镜像与原生 Linux 微信采用不同的运行环境（R05–R06）。wxhook 的版本要求适用于 Windows 客户端（R07）。旧稿审阅的 WeChatFerry 客户端中，`get_qrcode()` 会发起刷新，不能用于只读轮询（R08–R09）。wmpf-mcp 的工具权限需按平台授权重新审查（R10）。
 
 集成前记录准确的上游提交、客户端文件摘要、架构、镜像摘要和许可审查结果。若上游停止维护、客户端无法登录或接口不再兼容，禁用对应能力并评估替代适配器。
 

@@ -10,14 +10,14 @@ The [Go control center](../README.md) manages isolated containers running WeChat
 | [Worker startup guide](wechat-launch.zh-CN.md) | Linux verification plan and historical Windows behavior |
 | [OpenAPI draft](../packages/contracts/openapi.yaml) | Historical session, operation and evidence endpoints. The [instance API](../README.md#api) is separate |
 | [TypeScript contracts](../packages/contracts/src/index.ts) | Adapter interfaces and capability names |
-| [Compatibility profile](../configs/profiles/compatibility.example.json) | Example environment and capability records awaiting verification |
+| [Mock adapters](../packages/adapter-mock/src/index.ts) | Capability records used in static validation |
 | [Validation report](../reports/validation_report.json) | Static checks for the contracts and examples |
 
 ## Integration
 
 The current service runs locally without access control. For future remote deployments, keep identity, worker selection and task authorization in the control center. Web and MCP clients should use the same application service.
 
-Record client versions, file digests, test evidence and license review results before enabling a capability. Verify login and Mini Program operations together on the same instance before relying on their combination. The example profile disables production execution.
+Record client versions, file digests, test evidence and license review results before enabling a capability. Verify login and Mini Program operations together on the same instance before relying on their combination.
 
 ## Local checks
 
@@ -30,4 +30,4 @@ npm test
 npm run validate
 ```
 
-The static validation report covers schema examples, routes and profile consistency. Record real-client and container results separately against the architecture's acceptance matrix.
+The static validation report covers schema examples, routes and mock capability records. Record real-client and container results separately against the architecture's acceptance matrix.
