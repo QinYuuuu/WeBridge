@@ -109,6 +109,34 @@ func TestBuildGoProxy(t *testing.T) {
 	}
 }
 
+func TestBuildNPMRegistry(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_API_KEY", "test-key")
+	t.Setenv("MCP_TOKEN", "test-token")
+	t.Setenv("WEBRIDGE_PROXY_URL", "")
+	t.Setenv("WEBRIDGE_PROXY_CA", "")
+	for registry, want := range map[string]string{
+		"":                               "",
+		"https://registry.npmmirror.com": "https://registry.npmmirror.com",
+		"http://mirror.local:4873/npm/":  "http://mirror.local:4873/npm",
+	} {
+		require.NoError(t, os.WriteFile("config.toml", []byte(`build.npm_registry = "`+registry+`"`), 0600))
+		cfg, err := Load()
+		require.NoError(t, err)
+		require.Equal(t, want, cfg.Build.NPMRegistry)
+	}
+	for _, registry := range []string{
+		"mirror.example", "file:///mirror", "https://", "http://mirror:", "http://mirror:0",
+		"https://mirror:65536", "https://user:secret@mirror", "https://mirror?token=secret",
+		"https://mirror/#secret", "https://mirror/a b", "https://mirror|https://other",
+	} {
+		require.NoError(t, os.WriteFile("config.toml", []byte(`build.npm_registry = "`+registry+`"`), 0600))
+		_, err := Load()
+		require.ErrorContains(t, err, "build.npm_registry")
+		require.NotContains(t, err.Error(), "secret")
+	}
+}
+
 func TestWorkerProxy(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("WEBRIDGE_PROXY_CA", "")

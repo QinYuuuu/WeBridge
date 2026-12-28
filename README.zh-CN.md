@@ -180,7 +180,7 @@ WeBridge 默认使用 `debian:bookworm-slim` 等短镜像名。使用 Docker 时
 
 [WSLC 目前不支持全局配置 Docker Hub 镜像加速源](https://github.com/microsoft/WSL/issues/40951)，因此 WeBridge 提供了 `image_sources` 配置项。在中国大陆等访问 Docker Hub 较慢或容易超时的网络环境下，可在 `config.toml` 的 `[build]` 段指定基础镜像仓库及尝试顺序。拉取失败时，控制中心会依次尝试列表中的下一个仓库。
 
-Debian 软件包默认使用官方源，Go 模块默认使用构建镜像内 Go 工具链的代理。需要换源时，可在同一段分别设置 `debian_mirrors` 和 `go_proxy`。修改后重启控制中心，详见[配置示例](config.example.toml)和[构建源配置](docs/wechat-launch.zh-CN.md#基础镜像源)。
+同一段还可设置 Debian 软件源 `debian_mirrors`、Go 模块代理 `go_proxy` 和 npm、Yarn 共用的镜像源 `npm_registry`。npm 镜像不可用时，构建器会用原始源重试一次。修改后重启控制中心，详见[配置示例](config.example.toml)和[构建源配置](docs/wechat-launch.zh-CN.md#基础镜像源)。
 
 首次构建时，构建器需要访问 `codeload.github.com`，从固定版本的 WMPFDebugger 源码包中提取[调试协议模块](third_party/README.md)。实例启动时无需再次下载。
 

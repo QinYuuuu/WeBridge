@@ -75,10 +75,12 @@ WORKDIR /src
 COPY wmpfdebugger/package.json wmpfdebugger/yarn.lock ./
 # Use a local release archive when the builder cannot reach GitHub.
 COPY worker/prebuilds/ /opt/prebuilds/
+COPY worker/npm-registry.mjs /tmp/
+ARG NPM_REGISTRY
 RUN --mount=type=cache,target=/var/cache/yarn \
     --mount=type=cache,id=webridge-debugger-npm,target=/root/.npm \
     YARN_CACHE_FOLDER=/var/cache/yarn npm_config_frida_local_prebuilds=/opt/prebuilds \
-    yarn install --frozen-lockfile --network-timeout 600000
+    node /tmp/npm-registry.mjs yarn install --frozen-lockfile --prefer-offline
 # Restore only the protocol modules from upstream WMPFDebugger v0.2.2.
 ARG WMPF_COMMIT=8171941c88d544cd5c9d70c024c0454695a41508
 ADD --checksum=sha256:0e9f1d376f8d530720399dda3c8a5e5af6bf96e2b67fc9d8310c1cf0d5adef6f \
@@ -92,11 +94,13 @@ RUN yarn build && ./dist/wmpfdebugger --help >/dev/null
 FROM ${IMAGE_PREFIX}node:22-bookworm-slim AS wmpf-mcp
 WORKDIR /src
 COPY wmpf-mcp-bridge/package.json wmpf-mcp-bridge/package-lock.json ./
+COPY worker/npm-registry.mjs /tmp/
+ARG NPM_REGISTRY
 RUN --mount=type=cache,id=webridge-bridge-npm,target=/root/.npm \
-    npm ci --prefer-offline --no-audit --no-fund
+    node /tmp/npm-registry.mjs npm ci --prefer-offline --no-audit --no-fund
 COPY wmpf-mcp-bridge/ ./
 RUN --mount=type=cache,id=webridge-bridge-npm,target=/root/.npm \
-    npm run build && npm prune --omit=dev --no-audit --no-fund --prefer-offline
+    npm run build && node /tmp/npm-registry.mjs npm prune --omit=dev --no-audit --no-fund --prefer-offline
 
 # Shared WeChat environment. Keep Worker sources out of the base layers.
 FROM ${IMAGE_PREFIX}debian:bookworm-slim AS base
