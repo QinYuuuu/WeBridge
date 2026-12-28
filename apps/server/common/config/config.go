@@ -24,6 +24,7 @@ type Config struct {
 		DebianMirrors []string `toml:"debian_mirrors"`
 		GoProxy       string   `toml:"go_proxy"`
 		NPMRegistry   string   `toml:"npm_registry"`
+		FridaSource   string   `toml:"frida_source"`
 	} `toml:"build"`
 	Network Network `toml:"network"`
 }
@@ -70,6 +71,24 @@ func (n Network) Validate(runtimeName string) error {
 		return errors.New("network.proxy (WEBRIDGE_PROXY_URL) port must be between 1 and 65535")
 	}
 	return nil
+}
+
+// Build arguments are visible in logs. Only accept public base URLs.
+func buildSourceURL(key, raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" ||
+		u.User != nil || strings.ContainsAny(raw, "?#\\ \"|") || strings.HasSuffix(u.Host, ":") {
+		return "", fmt.Errorf("config.toml: build.%s must be an HTTP(S) URL without credentials, query or fragment", key)
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return "", fmt.Errorf("config.toml: build.%s port must be between 1 and 65535", key)
+		}
+	}
+	return strings.TrimRight(u.String(), "/"), nil
 }
 
 func Load() (*Config, error) {
@@ -128,18 +147,13 @@ func Load() (*Config, error) {
 			}
 		}
 	}
-	if registry := cfg.Build.NPMRegistry; registry != "" {
-		u, err := url.Parse(registry)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" ||
-			u.User != nil || strings.ContainsAny(registry, "?#\\ \"|") || strings.HasSuffix(u.Host, ":") {
-			return nil, errors.New("config.toml: build.npm_registry must be an HTTP(S) URL without credentials, query or fragment")
-		}
-		if port := u.Port(); port != "" {
-			if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
-				return nil, errors.New("config.toml: build.npm_registry port must be between 1 and 65535")
-			}
-		}
-		cfg.Build.NPMRegistry = strings.TrimRight(u.String(), "/")
+	cfg.Build.NPMRegistry, err = buildSourceURL("npm_registry", cfg.Build.NPMRegistry)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Build.FridaSource, err = buildSourceURL("frida_source", cfg.Build.FridaSource)
+	if err != nil {
+		return nil, err
 	}
 	if cfg.DBPath == "" {
 		cfg.DBPath = ".webridge/instances-" + cfg.Runtime + ".db"

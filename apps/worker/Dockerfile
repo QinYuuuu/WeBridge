@@ -3,53 +3,10 @@ ARG IMAGE_SOURCE=
 ARG IMAGE_PREFIX=${IMAGE_SOURCE:+${IMAGE_SOURCE}/}
 ARG DEBIAN_MIRRORS=
 
-# Share the installer across the two Debian stages without shipping it.
-# COPY heredocs preserve Windows line endings, so strip CR before running sh.
-FROM scratch AS apt-helper
-COPY <<'INSTALL' /apt-install.sh
-#!/bin/sh
-# Use the Bookworm image's suites and signing keys for every mirror. The slim
-# images do not have a CA bundle until this step installs ca-certificates.
-set -eu
-
-download=
-if [ "$1" = "--download" ]; then
-    download=$2
-    shift 2
-fi
-
-sources=/tmp/webridge.sources
-trap 'rm -f "$sources"' EXIT
-
-apt() {
-    # Keep archives outside the path cleared by Debian's docker-clean hook.
-    apt-get -o Dir::Etc::sourcelist="$sources" -o Dir::Etc::sourceparts=- \
-        -o Dir::Cache::archives=/var/cache/webridge-apt \
-        -o Acquire::Retries=1 -o Acquire::http::Timeout=15 "$@"
-}
-
-fetch() {
-    apt update --error-on=any &&
-        apt install -y --no-install-recommends --download-only "$@" &&
-        { [ -z "$download" ] || (cd /tmp && apt download "$download"); }
-}
-
-for host in $DEBIAN_MIRRORS deb.debian.org; do
-    echo "Debian packages from $host"
-    sed "s|http://deb.debian.org/|http://$host/|g" /etc/apt/sources.list.d/debian.sources > "$sources"
-    if fetch "$@"; then
-        # Never retry a partially executed package installation on a new mirror.
-        apt install -y --no-install-recommends --no-download "$@"
-        exit 0
-    fi
-    echo "Could not fetch Debian packages from $host" >&2
-done
-exit 1
-INSTALL
-
 # Build the Worker entirely inside the image. Keep the Go version in sync with
 # apps/worker/go.mod; only the executable is copied into the runtime stage.
-FROM ${IMAGE_PREFIX}golang:1.26.12-bookworm AS worker-build
+FROM ${IMAGE_PREFIX}golang:1.26.12-bookworm AS go-toolchain
+FROM go-toolchain AS worker-build
 WORKDIR /src
 ENV GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOWORK=off GOTOOLCHAIN=local
 COPY worker/go.mod worker/go.sum ./
@@ -64,23 +21,33 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # Build the Linux x64 WMPF debugger (single executable, embeds Frida and the
 # per-version hook configs). The Node 24 image already includes Yarn Classic.
 FROM ${IMAGE_PREFIX}node:24-bookworm-slim AS wmpfdebugger
-# Frida falls back to a native build when its prebuilt binding is unavailable.
 ARG DEBIAN_MIRRORS
-RUN --mount=type=bind,from=apt-helper,source=/apt-install.sh,target=/tmp/apt-install.sh \
+RUN --mount=type=bind,source=worker/apt-install.sh,target=/tmp/apt-install.sh \
     --mount=type=cache,id=webridge-debugger-archives,target=/var/cache/webridge-apt,sharing=locked \
     --mount=type=cache,id=webridge-debugger-lists,target=/var/lib/apt/lists,sharing=locked \
-    sed 's/\r$//' /tmp/apt-install.sh | sh -s -- \
+    sh /tmp/apt-install.sh \
         ca-certificates git build-essential python3 pkg-config ninja-build
 WORKDIR /src
 COPY wmpfdebugger/package.json wmpfdebugger/yarn.lock ./
-# Use a local release archive when the builder cannot reach GitHub.
-COPY worker/prebuilds/ /opt/prebuilds/
-COPY worker/npm-registry.mjs /tmp/
+COPY worker/npm-registry.mjs worker/frida-source.py /tmp/
 ARG NPM_REGISTRY
-RUN --mount=type=cache,target=/var/cache/yarn \
+ARG FRIDA_SOURCE
+ARG GOPROXY
+# Skip the npm installer and compile the Frida binding with its Go backend.
+RUN --mount=type=bind,from=go-toolchain,source=/usr/local/go,target=/usr/local/go \
+    --mount=type=cache,target=/root/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    --mount=type=cache,target=/var/cache/yarn \
     --mount=type=cache,id=webridge-debugger-npm,target=/root/.npm \
-    YARN_CACHE_FOLDER=/var/cache/yarn npm_config_frida_local_prebuilds=/opt/prebuilds \
-    node /tmp/npm-registry.mjs yarn install --frozen-lockfile --prefer-offline
+    --mount=type=cache,id=webridge-frida-sdk,target=/var/cache/frida,sharing=locked \
+    set -eu; \
+    YARN_CACHE_FOLDER=/var/cache/yarn \
+        node /tmp/npm-registry.mjs yarn install --frozen-lockfile --prefer-offline --ignore-scripts; \
+    cd node_modules/frida; \
+    python3 /tmp/frida-source.py; \
+    if [ -n "${NPM_REGISTRY:-}" ]; then export npm_config_registry="$NPM_REGISTRY"; fi; \
+    PATH="/usr/local/go/bin:$PATH" FRIDA_DEPS=/var/cache/frida make frida_binding.node; \
+    node -e "require('./build/frida_binding.node')"
 # Restore only the protocol modules from upstream WMPFDebugger v0.2.2.
 ARG WMPF_COMMIT=8171941c88d544cd5c9d70c024c0454695a41508
 ADD --checksum=sha256:0e9f1d376f8d530720399dda3c8a5e5af6bf96e2b67fc9d8310c1cf0d5adef6f \
@@ -107,10 +74,10 @@ FROM ${IMAGE_PREFIX}debian:bookworm-slim AS base
 
 # The upstream package only declares its font dependency.
 ARG DEBIAN_MIRRORS
-RUN --mount=type=bind,from=apt-helper,source=/apt-install.sh,target=/tmp/apt-install.sh \
+RUN --mount=type=bind,source=worker/apt-install.sh,target=/tmp/apt-install.sh \
     --mount=type=cache,id=webridge-base-archives,target=/var/cache/webridge-apt,sharing=locked \
     --mount=type=cache,id=webridge-base-lists,target=/var/lib/apt/lists,sharing=locked \
-    sed 's/\r$//' /tmp/apt-install.sh | sh -s -- --download tigervnc-scraping-server \
+    sh /tmp/apt-install.sh --download tigervnc-scraping-server \
         ca-certificates openssl libnss3-tools curl dbus-daemon fonts-noto-cjk tini iptables redsocks \
         xauth x11-utils xvfb libxdamage1 libxrandr2 libjpeg62-turbo \
         libasound2 libatomic1 libegl1 libgbm1 libgl1 libgtk-3-0 libnss3 \

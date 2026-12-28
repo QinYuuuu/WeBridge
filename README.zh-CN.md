@@ -182,7 +182,7 @@ WeBridge 默认使用 `debian:bookworm-slim` 等短镜像名。使用 Docker 时
 
 同一段还可设置 Debian 软件源 `debian_mirrors`、Go 模块代理 `go_proxy` 和 npm、Yarn 共用的镜像源 `npm_registry`。npm 镜像不可用时，构建器会用原始源重试一次。修改后重启控制中心，详见[配置示例](config.example.toml)和[构建源配置](docs/wechat-launch.zh-CN.md#基础镜像源)。
 
-首次构建时，构建器需要访问 `codeload.github.com`，从固定版本的 WMPFDebugger 源码包中提取[调试协议模块](third_party/README.md)。实例启动时无需再次下载。
+首次构建时，构建器需要访问 `codeload.github.com`，从固定版本的 WMPFDebugger 源码包中提取[调试协议模块](third_party/README.md)。实例启动时无需再次下载。Worker 始终[从源码编译 Frida](docs/wmpf-debugger.zh-CN.md#从源码编译-frida)，可在 `[build]` 中设置 `frida_source` 更换源码镜像。
 
 日常构建会复用基础镜像的缓存。只改 Worker 代码时，缓存命中就能跳过微信、WMPFDebugger 和 MCP bridge 的安装。需要获取新版微信时，点击 **更新基础镜像**，系统会拉取上游镜像并禁用缓存，重新构建整个 Worker 镜像。已有容器继续使用原镜像。
 

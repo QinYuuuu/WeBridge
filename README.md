@@ -184,6 +184,8 @@ In the same section, set `debian_mirrors` for Debian packages, `go_proxy` for Go
 
 The first build needs access to `codeload.github.com` to extract the [debug protocol modules](third_party/README.md) from a pinned WMPFDebugger archive. Starting an instance requires no further download of these modules.
 
+The Worker build always compiles Frida's Node binding, core and Gum from source. It downloads archives from `https://codeload.github.com/frida` by default and verifies their SHA-256 digests. To use a mirror, set `frida_source` under `[build]` to a base URL serving the same archives at `<base>/<repository>/tar.gz/refs/tags/<version>`. The build uses the Node image's headers and downloads the Frida toolchain and SDK.
+
 Regular builds reuse cached base layers. When only the Worker code changes, a cache hit skips installation of WeChat, WMPFDebugger and the MCP bridge. To fetch a newer WeChat release, choose **Refresh base image**. This pulls upstream images and rebuilds the entire Worker image without using the build cache. Existing containers keep their original image.
 
 Closing the dialog leaves the build running. **View build progress** reopens its log. Exiting the control center cancels an active build. WSLC and Docker use separate image stores, so build again after switching runtimes.
