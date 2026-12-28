@@ -27,8 +27,12 @@ MCP_TOKEN = ""
 
 [network]
 # "host" keeps the default container network and loopback port mappings.
-# WSLC supports host only. Docker "internal" is reserved for a future release.
+# WSLC supports host only. For Compose, set runtime = "docker" above
+# and mode = "internal" below. Keep the container port at 3780.
 mode = "host"
+# Optional Worker bridge name for manual Docker "internal" deployments.
+# Compose sets WEBRIDGE_WORKER_NETWORK and creates the matching network.
+# name = "webridge-workers"
 # Optional TCP proxy for new Workers. Use an address reachable from the container.
 # Examples: http://proxy:3128 (CONNECT) or socks5://proxy:1080.
 # A non-empty WEBRIDGE_PROXY_URL environment variable overrides this setting.

@@ -49,10 +49,13 @@ func InternalIngress(ctx context.Context, workerNetwork string) (netip.Addr, net
 
 type dockerNetwork struct{ IPAddress, Gateway string }
 
-// NewDocker uses the local Docker CLI and its selected daemon. The daemon's
-// published loopback ports must be reachable from the control center.
+// NewDocker uses the configured Worker network or published loopback ports.
 func NewDocker(cfg *config.Config) Runtime {
-	return &docker{workerBuilder: newWorkerBuilder("docker", cfg)}
+	d := &docker{workerBuilder: newWorkerBuilder("docker", cfg)}
+	if cfg.Network.Mode == config.NetworkInternal {
+		d.network = cfg.Network.WorkerNetwork()
+	}
+	return d
 }
 
 func runDocker(ctx context.Context, args ...string) (string, error) {

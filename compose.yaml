@@ -1,0 +1,30 @@
+services:
+  server:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    environment:
+      WEBRIDGE_API_KEY: ${WEBRIDGE_API_KEY:-}
+      MCP_TOKEN: ${MCP_TOKEN:-}
+      WEBRIDGE_PROXY_URL: ${WEBRIDGE_PROXY_URL:-}
+      WEBRIDGE_WORKER_NETWORK: &worker_network "${WEBRIDGE_WORKER_NETWORK:-${COMPOSE_PROJECT_NAME}_workers}"
+    ports:
+      - "127.0.0.1:${WEBRIDGE_PORT:-3780}:3780"
+    networks:
+      ingress:
+        gw_priority: 1
+      workers: {}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - type: bind
+        source: ./data/config.toml
+        target: /app/config.toml
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./data/.webridge:/app/.webridge
+
+networks:
+  ingress: {}
+  workers:
+    name: *worker_network

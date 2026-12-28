@@ -21,11 +21,43 @@ WeChat sign-in and phone confirmation remain manual. Login status reflects the o
 
 ## Deployment
 
-The **Go control center runs on the host** and serves the web console, REST API and MCP endpoint at `http://127.0.0.1:3780`. It uses a local **WSLC or Docker** runtime to create one Linux Worker container per instance. Each Worker contains WeChat, a private Xvfb display, the debugger and the MCP bridge. SQLite stores instance records on the host.
+In the default **host mode**, the Go control center runs on the host and serves the web console, REST API and MCP endpoint at `http://127.0.0.1:3780`. It uses a local **WSLC or Docker** runtime to create one Linux Worker container per instance. Each Worker contains WeChat, a private Xvfb display, the debugger and the MCP bridge. SQLite stores instance records on the host.
 
 The management UI, REST API and platform MCP endpoint have **no user authentication**; keep them on loopback and do not publish the port to a shared or public network.
 
-### 1. Prepare the host
+### Docker Compose deployment (internal mode)
+
+Use [compose.yaml](compose.yaml) to publish only the control center port. From the repository root, run the commands below with local Docker running Linux containers, Compose with `gw_priority` support, Buildx and OpenSSL. Compose builds Go inside the image.
+
+Compose mounts `./config.toml` read-only by default. **If you already use that file for host mode**, run `export WEBRIDGE_CONFIG=./config.internal.toml` in the current shell first. After setup, add `WEBRIDGE_CONFIG=./config.internal.toml` to `.env` to keep using that path in future shells. The commands below only create missing files. For an existing Compose configuration, check that `runtime = "docker"`, `network.mode = "internal"` and the container port is `3780`.
+
+```sh
+config=${WEBRIDGE_CONFIG:-./config.toml}
+if [ ! -e "$config" ]; then
+  (umask 077
+   sed -e 's/^runtime = "wslc"/runtime = "docker"/' \
+       -e 's/^mode = "host"/mode = "internal"/' config.example.toml > "$config")
+  if [ ! -e .env ]; then
+    (umask 077
+     printf 'WEBRIDGE_API_KEY=%s\nMCP_TOKEN=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env)
+  fi
+fi
+mkdir -p -m 700 ./data
+docker compose up -d --build
+```
+
+Open [http://127.0.0.1:3780](http://127.0.0.1:3780) and continue with step 4 to build the Worker image. Connect MCP clients to `http://127.0.0.1:3780/mcp`. If the port is taken, set `WEBRIDGE_PORT=13780` in `.env`, rerun `docker compose up -d` and adjust both URLs.
+
+The control center [Dockerfile](apps/server/Dockerfile) downloads Go modules from `https://goproxy.cn` and falls back to `https://proxy.golang.org` on any error, including timeouts. The Worker image uses a separate `build.go_proxy` setting in `config.toml`.
+
+- Both modes use [config.example.toml](config.example.toml). The commands above select Docker and `internal` mode when generating the configuration. Set `WEBRIDGE_API_KEY` and `MCP_TOKEN` in the mounted TOML file or in `.env`. Non-empty environment values take precedence. Apply file changes with `docker compose up -d --force-recreate` without rebuilding the image.
+- Compose mounts `./data` at `/app/.webridge`. The default database is `./data/instances-docker.db`. Protect this directory because it contains instance credentials. When upgrading, stop the control center and copy the contents of the old `<project>_data` volume into an empty `./data` before starting. Migration is manual.
+- Only the control center joins the ingress network. It reaches Workers on a shared Docker bridge. Workers publish no host ports and can reach the internet and each other.
+- The Worker network defaults to `<Compose project name>_workers`, typically `webridge_workers`. Set `WEBRIDGE_WORKER_NETWORK=my-webridge-net` in `.env` before the first deployment to customize the name for both Compose and Workers. Existing instances require their original network name.
+- **Only the control center mounts the Docker socket** at `/var/run/docker.sock`, giving it control over host containers. Use a trusted machine and keep the loopback binding.
+- `docker compose stop` and `docker compose start` manage only the control center. Stop instances in the console first to shut down WeChat. Keep the `./data` directory and Compose project name to retain instance records.
+
+### 1. Prepare the host (host mode)
 
 Install Git and the Go toolchain declared in [go.work](go.work), currently **Go 1.26.12**, then choose one container runtime:
 
@@ -91,12 +123,13 @@ proxy = ""
 
 | Setting | Meaning |
 | --- | --- |
-| `port` | Control-center port; defaults to `3780`, always bound to `127.0.0.1` |
+| `port` | Control-center port, default `3780`. Host mode binds to `127.0.0.1` |
 | `runtime` | `wslc` or `docker`; when omitted, Windows defaults to WSLC and other platforms to Docker |
 | `db_path` | SQLite path; empty selects `.webridge/instances-wslc.db` or `.webridge/instances-docker.db` |
 | `WEBRIDGE_API_KEY` | Required credential for control-center requests to the Worker HTTP API |
 | `MCP_TOKEN` | Required, separate credential for direct access to each Worker's MCP bridge |
-| `network.mode` | Defaults to `host`. Workers keep the runtime's default network and publish API and MCP ports on host loopback. WSLC supports only this mode. Docker `internal` is reserved for future use |
+| `network.mode` | Defaults to `host`. Workers keep the runtime's default network and publish API and MCP ports on host loopback. WSLC supports only this mode. Use Compose for Docker `internal` mode |
+| `network.name` | Worker network for manual `internal` deployments, default `webridge-workers`. Compose sets `WEBRIDGE_WORKER_NETWORK`, which takes precedence |
 | `network.proxy` | Leave empty for direct access or specify a reachable HTTP CONNECT or SOCKS5 proxy, e.g. `http://192.168.1.10:3128` or `socks5://192.168.1.10:1080` |
 | `network.proxy_ca` | Optional proxy CA certificate path. With a proxy, omit it to discover a certificate in `.webridge/ca/`. Set it to `""` to disable discovery. A non-empty `WEBRIDGE_PROXY_CA` overrides this setting |
 
@@ -301,6 +334,8 @@ POST requests use JSON and a 16–200 byte `Idempotency-Key`; deleting an instan
 ## Development
 
 With GNU Make installed, run `make` at the repository root to build the server, `make run` to start it from source, `make check` for static checks, or `make test` for tests.
+
+Run `make build-server-image` to build the server image separately. After preparing the configuration, credentials and data directory as described in the Docker Compose deployment section, run `make docker-up` to start the server in the background. Compose reuses the existing image or builds it if missing.
 
 The [Go workspace](go.work) contains the Server and Worker modules. The web console and noVNC assets are embedded in the server. Node.js 22.13+ is needed for development tooling:
 

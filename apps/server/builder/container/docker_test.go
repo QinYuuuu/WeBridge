@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"webridge/apps/server/common/config"
 )
 
 func TestDockerNetworkArgs(t *testing.T) {
@@ -17,12 +19,13 @@ func TestDockerNetworkArgs(t *testing.T) {
 		"webridge.wmpf.port":          "43827",
 	}
 	spec := Spec{InstanceID: "a", Environment: map[string]string{"WEBRIDGE_API_KEY": "saved-key"}}
-	for _, network := range []string{"", "test_workers"} {
-		t.Run("network="+network, func(t *testing.T) {
-			rt := docker{network: network}
-			args, err := rt.runArgs(spec, image)
+	for _, mode := range []string{"", "host", "internal"} {
+		t.Run("mode="+mode, func(t *testing.T) {
+			rt, err := NewRuntime(&config.Config{Runtime: "docker", Network: config.Network{Mode: mode, Name: "test_workers"}})
 			require.NoError(t, err)
-			if network != "" {
+			args, err := rt.(*docker).runArgs(spec, image)
+			require.NoError(t, err)
+			if mode == "internal" {
 				require.Contains(t, strings.Join(args, " "), "--network test_workers --label webridge.network=test_workers")
 				require.NotContains(t, args, "--publish")
 				require.NotContains(t, args, "--publish-all")

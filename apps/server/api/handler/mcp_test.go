@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -199,4 +200,27 @@ func TestPlatformMCPRejectsBadBridge(t *testing.T) {
 	callPlatform(t, h, "wmpf_status", map[string]string{"instance_id": "bad"}, true)
 	item.WMPF.MCPURL = "http://example.invalid:7777/mcp?token=hidden-token"
 	callPlatform(t, h, "wmpf_status", map[string]string{"instance_id": "bad"}, true)
+}
+
+func TestDockerIngressMCP(t *testing.T) {
+	h := handler.DockerIngress(handler.NewPlatformMCP(fleet{}), netip.MustParseAddr("172.20.0.1"))
+	for _, tc := range []struct {
+		peer, host string
+		want       int
+	}{
+		{"172.20.0.1:33333", "127.0.0.1:3780", 200},
+		{"172.20.0.3:33333", "localhost:3780", 403},
+		{"172.20.0.1:33333", "untrusted.invalid", 403},
+		{"invalid", "localhost:3780", 403},
+	} {
+		req := httptest.NewRequest("POST", "http://"+tc.host+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_instances","arguments":{}}}`))
+		req.RemoteAddr = tc.peer
+		req.Header.Set("X-Forwarded-For", "127.0.0.1")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("MCP-Protocol-Version", "2025-06-18")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		require.Equal(t, tc.want, w.Code, w.Body.String())
+	}
 }

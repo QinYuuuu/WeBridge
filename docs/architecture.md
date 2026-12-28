@@ -8,13 +8,13 @@ WeBridge 用一个控制中心管理多个微信实例。**每个运行中的实
 
 | 范围 | 当前仓库 | 下一阶段 |
 | --- | --- | --- |
-| 服务 | [Go 控制中心](../apps/server/main.go) 监听 `127.0.0.1`，通过 SQLite 持久化实例和操作 | 接入 Worker 心跳和能力报告 |
+| 服务 | [Go 控制中心](../apps/server/main.go) 通过宿主机 `127.0.0.1` 提供入口，使用 SQLite 持久化实例和操作 | 接入 Worker 心跳和能力报告 |
 | Web | [实例控制台](../apps/server/web/) 支持创建、查看、启停、详情和限时预览 | 验证扫码及手机确认后的窗口切换 |
 | 执行环境 | [WSLC 后端](../apps/server/builder/container/wslc.go)启动[预装微信和 Go Worker 的容器](../apps/worker/Dockerfile)，微信数据随容器删除 | 验证重建后环境隔离 |
 | 登录与预览 | `RUNNING` 表示进程和显示健康。[Worker](wechat-launch.zh-CN.md#worker-http) 根据微信窗口属性推断登录状态。开启预览后，控制中心识别 PNG 中可见的登录码并转发画面 | 验证首次登录、重建后重新登录和双实例隔离 |
 | 自动化 | [模拟会话路由](../tests/integration/session-routes.ts) 仅供回归测试 | 先验证 Linux 能力，随后接入受限任务和 MCP |
 
-当前没有 Compose 部署。
+[Docker Compose](../compose.yaml) 支持 `internal` 模式。
 
 ## 2. 组件与部署
 
@@ -116,7 +116,7 @@ Go 服务统一放在 [apps/server](../apps/server/)。依赖方向为 `api/rout
 
 [服务入口](../apps/server/main.go) 调用 `database.InitDB` 初始化共享数据库，再把 `config.Config` 传给 [`router.New`](../apps/server/api/router/api.go)。路由创建 [`InstanceHandler`](../apps/server/api/handler/instance.go)，由它调用 [`component.NewInstanceComponent`](../apps/server/component/instance.go)。组件通过两个 Store 访问共享数据库，并选择容器后端。服务退出时，入口等待后台任务结束，调用路由的 `Close` 释放组件资源，最后关闭数据库。
 
-Windows 默认通过原生 `wslc.exe` 执行 [`container.Runtime`](../apps/server/builder/container/interface.go) 的 `Inspect`、`Start`、`Stop` 和 `Remove`。其他平台默认使用 [Docker 后端](../apps/server/builder/container/docker.go)，也可通过 `runtime = "docker"` 显式选择。Docker 独立实现容器身份校验、生命周期和回环端口发现，支持从管理页面构建 Linux amd64 Worker 镜像。测试使用 [Mockery 配置](../.mockery.yaml) 生成的替身。
+Windows 默认通过原生 `wslc.exe` 执行 [`container.Runtime`](../apps/server/builder/container/interface.go) 的 `Inspect`、`Start`、`Stop` 和 `Remove`。其他平台默认使用 [Docker 后端](../apps/server/builder/container/docker.go)，也可通过 `runtime = "docker"` 显式选择。Docker 后端负责容器身份校验和生命周期管理，支持从管理页面构建 Linux amd64 Worker 镜像。默认的 `host` 模式检查回环端口映射。`internal` 模式通过 Docker 检查 Worker 所属网络和 IPv4 地址，结合镜像标签中的端口访问 Worker API 和 MCP。测试使用 [Mockery 配置](../.mockery.yaml) 生成的替身。
 
 具体环境、启动步骤和失败场景见 [Worker 启动与验收](wechat-launch.zh-CN.md)。以下章节整合了 v0.1 的自动化设计，作为后续功能的验收依据。首期以实例管理和容器登录为交付范围。
 
@@ -205,7 +205,7 @@ Windows 默认通过原生 `wslc.exe` 执行 [`container.Runtime`](../apps/serve
 
 ## 12. 部署、审计与故障处理
 
-- **部署边界**。Go 控制中心只监听回环地址。容器内使用独立非特权用户和私有显示授权。Worker 无权管理宿主机或请求额外特权。平台按实例隔离网络和资源限额。具体依赖、发行许可、镜像摘要与版本在发布前核对。
+- **部署边界**。宿主机模式下，控制中心只监听回环地址。Compose 模式下，控制中心只监听入口网络的 IPv4 地址，接受来自入口网关的请求，宿主机只在回环地址发布控制中心端口。容器内使用独立非特权用户和私有显示授权。Worker 无权管理宿主机或请求额外特权。每个实例有独立的资源限额。Compose 的 Worker 共享一个桥接网络。具体依赖、发行许可、镜像摘要与版本在发布前核对。
 - **审计**。记录操作主体、实例、模板版本、审批摘要、运行代次、时间、结果和错误码。禁止记录二维码、预览帧、原始账号、Cookie 和原始网络请求体。证据按授权范围保存和删除，备份遵守相同边界。
 - **保留期**。沿用旧稿的可配置建议值，事件 24 小时、脱敏证据 7 天、审计元数据 30 天。实现前根据部署方要求确认。预览与二维码不适用这些保留期。
 - **观测**。分别测量 Worker 可用性、首帧延迟、登录确认耗时、目标绑定成功率、排队时间、事件延迟、版本漂移和结果未知的操作数。单独统计用户扫码与手机确认等待时间。

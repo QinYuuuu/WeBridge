@@ -2,6 +2,7 @@ package types
 
 import (
 	"errors"
+	"net/netip"
 	"time"
 )
 
@@ -48,11 +49,11 @@ type Instance struct {
 	WMPF          *WMPFInfo         `json:"wmpf,omitempty"`
 }
 
-// WMPFInfo is only populated for a running container with a published MCP port in the
-// single-instance response. MCPURL includes the instance's authentication token.
+// Only host mode returns a direct MCP URL. Internal routes stay server-side.
 type WMPFInfo struct {
-	Available bool   `json:"available"`
-	MCPURL    string `json:"mcp_url,omitempty"`
+	Available        bool           `json:"available"`
+	MCPURL           string         `json:"mcp_url,omitempty"`
+	InternalEndpoint netip.AddrPort `json:"-"`
 }
 
 type WeChatStatus struct {

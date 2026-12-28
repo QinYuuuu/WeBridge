@@ -33,6 +33,7 @@ type Config struct {
 // runtime's default network and loopback port mappings.
 type Network struct {
 	Mode    string `toml:"mode"`
+	Name    string `toml:"name"`
 	Proxy   string `toml:"proxy" json:"-"`
 	ProxyCA string `toml:"proxy_ca" json:"-"`
 }
@@ -42,9 +43,18 @@ const (
 	NetworkInternal = "internal"
 )
 
+var networkName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 var proxyAddress = regexp.MustCompile(`^(http|socks5)://[a-zA-Z0-9][a-zA-Z0-9_.-]*:([1-9][0-9]{0,4})$`)
 var imageSource = regexp.MustCompile(`^((localhost|[a-z0-9-]+(\.[a-z0-9-]+)+)(:[0-9]+)?|[a-z0-9-]+:[0-9]+)(/[a-z0-9]+([._-]+[a-z0-9]+)*)*$`)
 var mirrorHost = regexp.MustCompile(`(?i)^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
+
+// WorkerNetwork keeps the original fallback for deployments without Compose.
+func (n Network) WorkerNetwork() string {
+	if n.Name == "" {
+		return "webridge-workers"
+	}
+	return n.Name
+}
 
 func (n Network) Validate(runtimeName string) error {
 	switch n.Mode {
@@ -53,7 +63,10 @@ func (n Network) Validate(runtimeName string) error {
 		if runtimeName == "wslc" {
 			return errors.New("WSLC only supports network.mode = \"host\"")
 		}
-		return errors.New("Docker network.mode = \"internal\" is not implemented yet")
+		name := n.WorkerNetwork()
+		if !networkName.MatchString(name) || name == "host" || name == "none" || name == "bridge" {
+			return errors.New("network.name (WEBRIDGE_WORKER_NETWORK) must be a user-defined Docker network name")
+		}
 	default:
 		return errors.New("network.mode must be host or internal")
 	}
@@ -165,6 +178,9 @@ func Load() (*Config, error) {
 	}
 	if cfg.Network.Mode == "" {
 		return nil, errors.New("config.toml: network.mode cannot be empty")
+	}
+	if cfg.Network.Mode == NetworkInternal {
+		cfg.Network.Name = setting("WEBRIDGE_WORKER_NETWORK", cfg.Network.Name)
 	}
 	if !meta.IsDefined("network", "proxy") {
 		cfg.Network.Proxy = file.LegacyProxy

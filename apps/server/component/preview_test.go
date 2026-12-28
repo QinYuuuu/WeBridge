@@ -2,6 +2,7 @@ package component
 
 import (
 	"context"
+	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
@@ -62,7 +63,7 @@ func TestComponentsSharePreviews(t *testing.T) {
 }
 
 func TestPreviewRead(t *testing.T) {
-	for _, scenario := range []string{"success", "closed", "stopping", "replaced", "port changed", "window switching"} {
+	for _, scenario := range []string{"success", "closed", "stopping", "replaced", "port changed", "IP changed", "window switching"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newPreviewFixture(t)
 			ctx := t.Context()
@@ -94,6 +95,9 @@ func TestPreviewRead(t *testing.T) {
 			case "stopping":
 				current.Pending = "stop"
 				expected = types.ErrNotFound
+			case "IP changed":
+				state.InternalIP = netip.MustParseAddr("172.21.0.4")
+				expected = worker.ErrUnavailable
 			case "port changed":
 				state.WorkerPort++
 				expected = worker.ErrUnavailable
@@ -102,7 +106,7 @@ func TestPreviewRead(t *testing.T) {
 			}
 			if scenario != "window switching" {
 				f.runtime.EXPECT().Inspect(mock.Anything, spec).Return(state, nil).Once()
-				if scenario != "port changed" {
+				if scenario != "port changed" && scenario != "IP changed" {
 					f.instances.EXPECT().FindByPublicID(mock.Anything, "a").Return(&current, nil).Once()
 				}
 			}

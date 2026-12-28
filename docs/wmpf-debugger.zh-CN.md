@@ -101,9 +101,11 @@ Worker 启动 bridge 时设置 `WMPF_AUTO_CDP_URL=ws://127.0.0.1:62000`。即使
 
 `wmpf_start`、`runtime_eval_appservice`、`runtime_eval`、`miniapp_*`、请求和控制台查询等工具支持可选的 `app_id`，完整参数以 `tools/list` 为准。请求记录、控制台事件和路由遍历进度按会话区分。需要请求 hook 时，在目标小程序上分别启用。切换默认目标不会迁移 hook，运行时重建后需重新启用。原始 `cdp_call` 和 `cdp_call_target` 继续使用显式会话或目标 ID。
 
-## 直连单个 Worker
+## 直连单个 Worker（仅 host 模式）
 
-新建实例并启动后，用详情接口取得 MCP 地址：
+`internal` 模式下请使用平台的 `/mcp` 入口。实例详情仅返回 `wmpf.available`，控制中心在 Docker 内网访问 Worker，不向客户端返回内网地址和 token。
+
+在 `host` 模式下，新建实例并启动后，用详情接口取得 MCP 地址：
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:3780/v1/instances/<instance_id> | Select-Object -ExpandProperty wmpf
@@ -144,7 +146,7 @@ tool_timeout_sec = 60
 - 容器以 root 启动 `webridge-wmpf-boot`，它把 `CAP_SYS_PTRACE` 放进调试器 supervisor 的 ambient 集合，然后立即 `setpriv` 降到 UID 10001；最终 pid 1 是 `tini`。
 - 调试器以 UID 10001 运行，有效能力只有 `CAP_SYS_PTRACE`，仍带 `no_new_privs`。微信、Worker 和 `WeChatAppEx` 的能力集保持为空。
 - 容器的 bounding set 增加 `SYS_PTRACE`、`SETUID`、`SETGID`；非 root 进程无法使用它们，`SETUID/SETGID` 只用于启动脚本降权。
-- 调试器的 `9421`（私有调试协议）和 `62000`（CDP）只监听容器内部；只有 MCP 的 `43827` 通过 `wslc` 或 `docker` 发布到宿主机的 `127.0.0.1` 随机端口。
+- 调试器的 `9421`（私有调试协议）和 `62000`（CDP）只监听容器内部；在 `host` 模式下，MCP 的 `43827` 通过 `wslc` 或 `docker` 发布到宿主机的 `127.0.0.1` 随机端口。
 - Worker 读取 `WEBRIDGE_API_KEY` 环境变量；bridge 继承 `MCP_TOKEN`。启动环境由平台随实例保存。boot 脚本只负责启动调试器 supervisor 和降权，不读取或写入凭据文件。
 
 修改 Server 的环境变量不会更改已有实例的凭据。需要轮换某个实例的凭据时，应使用新凭据创建新实例。
