@@ -21,6 +21,9 @@ MCP_TOKEN = ""
 # npm and Yarn try this HTTP(S) registry before their original sources.
 # Do not include credentials, a query string or a fragment.
 # npm_registry = "https://registry.npmmirror.com"
+# Frida is always compiled from source. Override the default archive URL
+# only when using a codeload-compatible mirror.
+# frida_source = "https://codeload.github.com/frida"
 
 [network]
 # "host" keeps the default container network and loopback port mappings.

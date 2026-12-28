@@ -28,8 +28,9 @@ npm_registry = "https://registry.npmmirror.com"
 
 - `image_sources` 覆盖基础镜像源列表。只填写可信的仓库前缀，省略协议、凭据和末尾斜杠。`docker.io/library` 对应默认的短镜像名。只有基础镜像拉取失败时，控制中心才按顺序切换到下一个源。每次等待时间从 1 秒起逐次翻倍，最长 8 秒。每个源尝试一次，所有构建阶段一起切换。手动构建时可用 `--build-arg IMAGE_SOURCE=docker.m.daocloud.io/library` 指定单个源。
 - `debian_mirrors` 指定在 Debian 官方源之前尝试的 HTTP 镜像，填写主机名或 `主机名:端口`。省略或设为 `[]` 时只使用 `deb.debian.org`。
-- `go_proxy` 仅覆盖 Worker 编译阶段的 `GOPROXY`。省略时沿用构建镜像内 Go 工具链的默认设置。构建参数可能出现在日志中，请勿填写凭据。
+- `go_proxy` 覆盖 Worker 和 Frida 源码编译阶段的 `GOPROXY`。省略时沿用构建镜像内 Go 工具链的默认设置。构建参数可能出现在日志中，请勿填写凭据。
 - `npm_registry` 为 WMPFDebugger 的 Yarn 和 MCP bridge 的 npm 指定同一个 HTTP(S) 镜像地址。可带端口和路径，不能包含凭据、查询参数或片段。省略或留空时沿用原始源。构建时优先使用缓存，只在容器内临时替换锁文件中的 npm 和 Yarn 官方源地址，保留版本及完整性校验。镜像请求失败时会恢复原始源重试一次。此设置不影响 GitHub 下载或 Worker 运行时代理。
+- Worker 始终[从源码编译 Frida](wmpf-debugger.zh-CN.md#从源码编译-frida)。`frida_source` 指定源码包镜像，留空或省略时使用 `https://codeload.github.com/frida`。
 
 ### 使用 Docker
 

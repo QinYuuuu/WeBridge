@@ -16,21 +16,17 @@ go run ./apps/server
 
 平台使用 `runtime = "wslc"` 或 `runtime = "docker"`，`WEBRIDGE_API_KEY` 和 `MCP_TOKEN` 需要同时设置。Worker 直接读取容器环境变量，不读取配置文件。重新构建 Worker 镜像并新建实例。镜像需要 `webridge.worker.environment=1` 和 `webridge.wmpf.port` 标签；旧镜像会返回 `IMAGE_UNAVAILABLE` 或 `WMPF_IMAGE_UNAVAILABLE`。
 
-## 构建时无法下载 Frida
+## 从源码编译 Frida
 
-如果 `prebuild-install` 报 `ECONNRESET`，而宿主机能访问 GitHub，可在仓库根目录用 PowerShell 下载 [Frida 官方发布包](https://github.com/frida/frida/releases/tag/17.18.0)。下面的版本对应当前 `third_party/WMPFDebugger/yarn.lock`，升级 Frida 时请同步核对文件名和官方 SHA-256。
+Worker 始终从源码编译 Frida。省略 `frida_source` 或留空时使用以下默认地址。如需换源，在 `config.toml` 已有的 `[build]` 段填入镜像地址，重启控制中心后重新构建 Worker 镜像。
 
-```powershell
-$name = 'frida-v17.18.0-napi-v8-linux-x64.tar.gz'
-$file = "apps/worker/prebuilds/$name"
-Invoke-WebRequest "https://github.com/frida/frida/releases/download/17.18.0/$name" -OutFile "$file.tmp" -ErrorAction Stop
-if ((Get-FileHash "$file.tmp" -Algorithm SHA256).Hash -ne '18f95da27b7ab90ad68801b5eaeab8879a4452e0e6879f5ef3f4da79b1041aab') {
-    throw 'Frida 文件校验失败'
-}
-Move-Item -LiteralPath "$file.tmp" -Destination $file -Force
+```toml
+frida_source = "https://codeload.github.com/frida"
 ```
 
-重新构建 Worker 时，安装器会优先读取本地压缩包，无需解压。没有匹配的文件时，安装器会在线下载，失败后再尝试源码编译。源码编译仍需联网获取 Frida 工具链。
+构建器下载 `frida-node`、`frida-core`、`frida-gum` 的同版本源码包，校验 SHA-256 后编译原生绑定和编译器后端。`frida-node` 源码包用于补齐 npm 包缺少的 `package-lock.json`。下载、校验或编译失败会终止构建。升级 Frida 时，需同步更新 [源码包版本与校验值](../apps/worker/frida-source.py)。
+
+自建镜像需提供相同内容和路径 `<frida_source>/<仓库名>/tar.gz/refs/tags/<版本>`，地址不能包含凭据、查询参数或片段。构建复用 Node 镜像中的头文件和 `node-gyp`，仍需访问 `build.frida.re` 获取工具链及 SDK。Go 和 npm 依赖分别使用 `go_proxy` 和 `npm_registry`。首次编译耗时较长，后续构建可复用缓存。
 
 ## 平台 MCP
 

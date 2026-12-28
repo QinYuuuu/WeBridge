@@ -27,6 +27,7 @@ type workerBuilder struct {
 	debianMirrors []string
 	goProxy       string
 	npmRegistry   string
+	fridaSource   string
 }
 
 func newWorkerBuilder(cli string, cfg *config.Config) workerBuilder {
@@ -36,6 +37,7 @@ func newWorkerBuilder(cli string, cfg *config.Config) workerBuilder {
 		debianMirrors: cfg.Build.DebianMirrors,
 		goProxy:       cfg.Build.GoProxy,
 		npmRegistry:   cfg.Build.NPMRegistry,
+		fridaSource:   cfg.Build.FridaSource,
 	}
 }
 
@@ -57,6 +59,9 @@ func (b workerBuilder) buildArgs(dir string, refreshBase bool, source string) []
 	}
 	if b.npmRegistry != "" {
 		args = append(args, "--build-arg", "NPM_REGISTRY="+b.npmRegistry)
+	}
+	if b.fridaSource != "" {
+		args = append(args, "--build-arg", "FRIDA_SOURCE="+b.fridaSource)
 	}
 	if source != dockerHubLibrary {
 		args = append(args, "--build-arg", "IMAGE_SOURCE="+source)

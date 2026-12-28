@@ -137,6 +137,32 @@ func TestBuildNPMRegistry(t *testing.T) {
 	}
 }
 
+func TestBuildFridaSource(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("WEBRIDGE_API_KEY", "test-key")
+	t.Setenv("MCP_TOKEN", "test-token")
+	t.Setenv("WEBRIDGE_PROXY_URL", "")
+	t.Setenv("WEBRIDGE_PROXY_CA", "")
+	const section = "[build]\nnpm_registry = 'https://mirror.example/npm'\nfrida_source = "
+	for _, source := range []string{"", "https://codeload.github.com/frida"} {
+		value := source
+		if value != "" {
+			value += "/"
+		}
+		require.NoError(t, os.WriteFile("config.toml", []byte(section+"'"+value+"'"), 0600))
+		cfg, err := Load()
+		require.NoError(t, err)
+		require.Equal(t, source, cfg.Build.FridaSource)
+		require.Equal(t, "https://mirror.example/npm", cfg.Build.NPMRegistry)
+	}
+	for _, bad := range []string{"file:///tmp", "https://user:secret@mirror", "https://mirror?key=secret", "https://mirror:65536"} {
+		require.NoError(t, os.WriteFile("config.toml", []byte(section+"'"+bad+"'"), 0600))
+		_, err := Load()
+		require.ErrorContains(t, err, "build.frida_source")
+		require.NotContains(t, err.Error(), "secret")
+	}
+}
+
 func TestWorkerProxy(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("WEBRIDGE_PROXY_CA", "")
