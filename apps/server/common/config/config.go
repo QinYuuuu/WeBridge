@@ -23,6 +23,7 @@ type Config struct {
 		ImageSources  []string `toml:"image_sources"`
 		DebianMirrors []string `toml:"debian_mirrors"`
 		GoProxy       string   `toml:"go_proxy"`
+		NPMRegistry   string   `toml:"npm_registry"`
 	} `toml:"build"`
 	Network Network `toml:"network"`
 }
@@ -126,6 +127,19 @@ func Load() (*Config, error) {
 				return nil, errors.New("config.toml: build.go_proxy must contain HTTP(S) proxy URLs without credentials, queries or fragments, direct or off")
 			}
 		}
+	}
+	if registry := cfg.Build.NPMRegistry; registry != "" {
+		u, err := url.Parse(registry)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" ||
+			u.User != nil || strings.ContainsAny(registry, "?#\\ \"|") || strings.HasSuffix(u.Host, ":") {
+			return nil, errors.New("config.toml: build.npm_registry must be an HTTP(S) URL without credentials, query or fragment")
+		}
+		if port := u.Port(); port != "" {
+			if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+				return nil, errors.New("config.toml: build.npm_registry port must be between 1 and 65535")
+			}
+		}
+		cfg.Build.NPMRegistry = strings.TrimRight(u.String(), "/")
 	}
 	if cfg.DBPath == "" {
 		cfg.DBPath = ".webridge/instances-" + cfg.Runtime + ".db"

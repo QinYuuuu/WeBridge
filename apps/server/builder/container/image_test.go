@@ -39,10 +39,12 @@ func TestWorkerBuildArgs(t *testing.T) {
 				require.Equal(t, args, newWorkerBuilder(cli, cfg).buildArgs("context", refresh, "docker.io/library"))
 				cfg.Build.DebianMirrors = []string{"mirror.example:8080", "mirror2.example"}
 				cfg.Build.GoProxy = "https://proxy.example|direct"
+				cfg.Build.NPMRegistry = "https://mirror.example/npm"
 				args = newWorkerBuilder(cli, cfg).buildArgs("context", refresh, "docker.m.daocloud.io/library")
 				want = append(want, "--build-arg", "IMAGE_SOURCE=docker.m.daocloud.io/library",
 					"--build-arg", "DEBIAN_MIRRORS=mirror.example:8080 mirror2.example",
-					"--build-arg", "GOPROXY=https://proxy.example|direct")
+					"--build-arg", "GOPROXY=https://proxy.example|direct",
+					"--build-arg", "NPM_REGISTRY=https://mirror.example/npm")
 				require.ElementsMatch(t, want, args[5:len(args)-5])
 			}
 		})

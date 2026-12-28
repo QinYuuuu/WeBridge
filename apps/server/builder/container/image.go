@@ -26,6 +26,7 @@ type workerBuilder struct {
 	imageSources  []string
 	debianMirrors []string
 	goProxy       string
+	npmRegistry   string
 }
 
 func newWorkerBuilder(cli string, cfg *config.Config) workerBuilder {
@@ -34,6 +35,7 @@ func newWorkerBuilder(cli string, cfg *config.Config) workerBuilder {
 		imageSources:  cfg.Build.ImageSources,
 		debianMirrors: cfg.Build.DebianMirrors,
 		goProxy:       cfg.Build.GoProxy,
+		npmRegistry:   cfg.Build.NPMRegistry,
 	}
 }
 
@@ -52,6 +54,9 @@ func (b workerBuilder) buildArgs(dir string, refreshBase bool, source string) []
 	}
 	if b.goProxy != "" {
 		args = append(args, "--build-arg", "GOPROXY="+b.goProxy)
+	}
+	if b.npmRegistry != "" {
+		args = append(args, "--build-arg", "NPM_REGISTRY="+b.npmRegistry)
 	}
 	if source != dockerHubLibrary {
 		args = append(args, "--build-arg", "IMAGE_SOURCE="+source)

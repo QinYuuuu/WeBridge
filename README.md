@@ -180,7 +180,7 @@ WeBridge uses short image names such as `debian:bookworm-slim` by default, so Do
 
 Because [WSLC currently lacks a global Docker Hub mirror setting](https://github.com/microsoft/WSL/issues/40951), WeBridge provides an optional `image_sources` setting under `[build]` in `config.toml`. If Docker Hub is slow or unreachable, list trusted registries in the order you want the control center to try them. If a base image pull fails, it tries the next registry.
 
-Debian packages come from deb.debian.org, and Go uses the build image's default module proxy. To override these independently, set `debian_mirrors` or `go_proxy` in the same section. See the [example configuration](config.example.toml) and restart the control center after making changes.
+In the same section, set `debian_mirrors` for Debian packages, `go_proxy` for Go modules, or `npm_registry` for npm and Yarn. If the npm mirror is unreachable, the build retries once with the original registries. See the [example configuration](config.example.toml) and restart the control center after making changes.
 
 The first build needs access to `codeload.github.com` to extract the [debug protocol modules](third_party/README.md) from a pinned WMPFDebugger archive. Starting an instance requires no further download of these modules.
 
