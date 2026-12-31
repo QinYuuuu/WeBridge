@@ -21,11 +21,43 @@ WeBridge 用于在浏览器中管理多个隔离的 Linux 微信实例：扫码�
 
 ## 部署
 
-**Go 控制中心运行在宿主机上**，默认通过 `http://127.0.0.1:3780` 提供网页、REST API 和 MCP 入口；控制中心调用本机的 **WSLC 或 Docker**，为每个实例创建一个 Linux Worker 容器。每个 Worker 包含微信、私有 Xvfb 显示、调试器和 MCP bridge。实例记录保存在宿主机的 SQLite 数据库中。
+默认使用 **host 模式**，Go 控制中心运行在宿主机上，通过 `http://127.0.0.1:3780` 提供网页、REST API 和 MCP 入口；控制中心调用本机的 **WSLC 或 Docker**，为每个实例创建一个 Linux Worker 容器。每个 Worker 包含微信、私有 Xvfb 显示、调试器和 MCP bridge。实例记录保存在宿主机的 SQLite 数据库中。
 
 管理网页、REST API 和平台 MCP **没有用户登录鉴权**，仅供本机使用，请勿将端口发布到共享网络或公网。
 
-### 1. 准备运行环境
+### Docker Compose 部署（internal 模式）
+
+使用 [compose.yaml](compose.yaml) 时，宿主机只发布控制中心端口。需要本机 Linux 容器环境、支持 `gw_priority` 的 Docker Compose 和 Buildx。以下示例在仓库根目录用 OpenSSL 生成凭据，宿主机无需安装 Go。
+
+Compose 默认只读挂载 `./config.toml`。**如果已有 host 模式的配置**，请先在当前终端执行 `export WEBRIDGE_CONFIG=./config.internal.toml`。首次启动后可将 `WEBRIDGE_CONFIG=./config.internal.toml` 写入 `.env`，让后续 Compose 命令继续使用独立配置。下列命令只创建缺失的文件。已有配置时，请确认 `runtime = "docker"`、`network.mode = "internal"`，容器内端口保持 `3780`。
+
+```sh
+config=${WEBRIDGE_CONFIG:-./config.toml}
+if [ ! -e "$config" ]; then
+  (umask 077
+   sed -e 's/^runtime = "wslc"/runtime = "docker"/' \
+       -e 's/^mode = "host"/mode = "internal"/' config.example.toml > "$config")
+  if [ ! -e .env ]; then
+    (umask 077
+     printf 'WEBRIDGE_API_KEY=%s\nMCP_TOKEN=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env)
+  fi
+fi
+mkdir -p -m 700 ./data
+docker compose up -d --build
+```
+
+打开 [http://127.0.0.1:3780](http://127.0.0.1:3780)，从第 4 步构建 Worker 镜像。MCP 客户端统一连接 `http://127.0.0.1:3780/mcp`。如端口已占用，在 `.env` 中设置 `WEBRIDGE_PORT=13780` 后重新运行 `docker compose up -d`，并相应更改访问地址。
+
+控制中心的 [Dockerfile](apps/server/Dockerfile) 优先从 `https://goproxy.cn` 下载 Go 依赖，超时或出错时改用 `https://proxy.golang.org`。Worker 镜像的 Go 代理由 `config.toml` 中的 `build.go_proxy` 单独配置。
+
+- 两种模式共用 [config.example.toml](config.example.toml)。上面的命令会在生成配置时切换到 Docker 和 `internal` 模式。可直接在挂载的 TOML 文件中填写 `WEBRIDGE_API_KEY` 和 `MCP_TOKEN`，也可在 `.env` 中设置。非空环境变量优先。修改配置或 `.env` 后执行 `docker compose up -d --force-recreate`，无需重新构建镜像。
+- `./data` 挂载到 `/app/.webridge`，默认数据库为 `./data/instances-docker.db`。目录中包含实例凭据。升级旧版时，先停掉控制中心，将原 `<项目名>_data` 卷中的内容复制到空的 `./data` 再启动，旧卷不会自动迁移。
+- 只有控制中心接入入口网络。控制中心通过共享的 Docker bridge 网络访问各 Worker，Worker 不向宿主机映射端口，可正常出网。同一网络的 Worker 之间可互通。
+- Worker 网络默认名为 `<Compose 项目名>_workers`，通常是 `webridge_workers`。要自定义名称，首次部署前在 `.env` 中设置 `WEBRIDGE_WORKER_NETWORK=my-webridge-net`。Compose 和 Worker 会使用同一名称。已有实例绑定原网络，更名后无法直接复用，请保留原名。
+- **只有控制中心挂载 Docker 套接字** `/var/run/docker.sock`，可管理宿主机容器。请仅在可信机器上使用，并保持回环地址绑定。
+- `docker compose stop` 和 `docker compose start` 只管理控制中心。要停止微信，请先在网页中停止实例。保留 `./data` 目录和原 Compose 项目名，避免丢失实例记录。
+
+### 1. 准备宿主机环境（host 模式）
 
 安装 Git 和 [go.work](go.work) 指定的 Go 工具链，当前为 **Go 1.26.12**。如果使用 [mise 或 asdf](#开发)，可以在第 2 步克隆仓库后再安装 Go。
 
@@ -93,12 +125,13 @@ proxy = ""
 
 | 配置项 | 含义 |
 | --- | --- |
-| `port` | 控制中心端口，默认 `3780`，始终监听 `127.0.0.1` |
+| `port` | 控制中心端口，默认 `3780`，host 模式监听 `127.0.0.1` |
 | `runtime` | `wslc` 或 `docker`；省略时，Windows 默认 WSLC，其他平台默认 Docker |
 | `db_path` | SQLite 路径；留空使用 `.webridge/instances-wslc.db` 或 `.webridge/instances-docker.db` |
 | `WEBRIDGE_API_KEY` | 必填，控制中心访问 Worker HTTP API 的凭据 |
 | `MCP_TOKEN` | 必填，直连 Worker MCP bridge 的另一项独立凭据 |
-| `network.mode` | 默认 `host`，使用容器默认网络，Worker API 和 MCP 端口映射到宿主机回环地址。WSLC 仅支持此模式，Docker 的 `internal` 尚未实现 |
+| `network.mode` | 默认 `host`，使用容器默认网络，Worker API 和 MCP 端口映射到宿主机回环地址。WSLC 仅支持此模式。Docker 的 `internal` 模式通过 Compose 部署 |
+| `network.name` | 仅 `internal` 生效。手动部署时指定 Worker 网络名，默认 `webridge-workers`。Compose 设置的 `WEBRIDGE_WORKER_NETWORK` 优先 |
 | `network.proxy` | 留空时直接出网。可填写容器能访问的 HTTP CONNECT 或 SOCKS5 代理，例如 `http://192.168.1.10:3128` 或 `socks5://192.168.1.10:1080` |
 | `network.proxy_ca` | 可选的代理 CA 证书文件路径。启用代理并省略此项时，从 `.webridge/ca/` 自动查找。设为 `""` 可关闭自动查找。非空环境变量 `WEBRIDGE_PROXY_CA` 优先 |
 
@@ -321,6 +354,8 @@ asdf current
 `.tool-versions` 更新后，重新运行 `mise install` 或 `asdf install` 即可。
 
 安装 GNU Make 后，在仓库根目录用 `make` 编译控制中心，`make run` 从源码启动，`make check` 运行静态检查，`make test` 运行测试。
+
+运行 `make build-server-image` 可单独构建控制中心镜像。按上方 Docker Compose 部署说明准备好配置、凭据和数据目录后，运行 `make docker-up` 即可在后台启动控制中心。Compose 会复用已有镜像，镜像缺失时自动构建。
 
 [Go 工作区](go.work) 包含 Server 和 Worker 两个模块，网页和 noVNC 资源嵌入 Server。开发工具需要 Node.js 22.13+：
 

@@ -49,7 +49,7 @@ func (c *instanceComponentImpl) connectControl(ctx context.Context, id, preview,
 	if err != nil {
 		return nil, err
 	}
-	client, port, err := c.workerClient(ctx, item)
+	client, endpoint, err := c.workerClient(ctx, item)
 	if err != nil {
 		return nil, workerFailure(ctx, err)
 	}
@@ -60,7 +60,7 @@ func (c *instanceComponentImpl) connectControl(ctx context.Context, id, preview,
 		}
 		return nil, workerFailure(ctx, err)
 	}
-	if err := c.verifyPreview(ctx, p, item, port); err != nil {
+	if err := c.verifyPreview(ctx, p, item, endpoint); err != nil {
 		stream.Close()
 		return nil, err
 	}

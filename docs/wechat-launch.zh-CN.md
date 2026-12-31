@@ -34,11 +34,13 @@ npm_registry = "https://registry.npmmirror.com"
 
 ### 使用 Docker
 
-在 `config.toml` 顶层设置 `runtime = "docker"`，确认 `docker info` 能连接本机 Linux 容器服务，然后从仓库根目录启动 Server。页面上的镜像构建、实例管理、预览、接管和 MCP 使用同一套入口。
+采用默认的 `host` 模式时，在 `config.toml` 顶层设置 `runtime = "docker"`，确认 `docker info` 能连接本机 Linux 容器服务，然后从仓库根目录启动 Server。页面上的镜像构建、实例管理、预览、接管和 MCP 使用同一套入口。
 
 Docker 默认使用 `docker build --progress plain --target runtime --platform linux/amd64 --load`，将结果加载到当前 daemon 的镜像存储。参数见 [Docker 构建文档](https://docs.docker.com/reference/cli/docker/buildx/build/)。Worker 构建和运行均固定为 `linux/amd64`。ARM 主机需要额外的 amd64 模拟支持，微信和调试器在模拟环境中的兼容性尚未验证。
 
-Docker 使用启动 Server 的终端中选定的 context / daemon。Server 必须能访问 daemon 发布到 `127.0.0.1` 的端口，不支持远程 Docker 主机。Server 仍在宿主机运行。Docker 与 WSLC 的镜像存储独立；默认数据库分别为 `.webridge/instances-docker.db` 和 `.webridge/instances-wslc.db`，切换运行时后需要分别构建镜像。自定义 `db_path` 时也应为不同运行时和 daemon 使用不同数据库。
+`host` 模式下，Docker 使用启动 Server 的终端中选定的 context / daemon。Server 必须能访问 daemon 发布到 `127.0.0.1` 的端口，不支持远程 Docker 主机。Server 仍在宿主机运行。Docker 与 WSLC 的镜像存储独立；默认数据库分别为 `.webridge/instances-docker.db` 和 `.webridge/instances-wslc.db`，切换运行时后需要分别构建镜像。自定义 `db_path` 时也应为不同运行时和 daemon 使用不同数据库。
+
+使用 [Docker Compose](../compose.yaml) 部署 `internal` 模式时，按 [README](../README.zh-CN.md) 设置凭据并启动控制中心。控制中心和 Worker 使用 Docker 内网通信。启动实例后，用 `docker port webridge-<实例 ID>` 检查 Worker，预期没有输出。用 `docker compose ps` 检查控制中心，预期只有宿主机回环地址上的控制中心端口。通过网页验证预览、接管和实例重启。
 
 ## Worker HTTP
 
@@ -50,9 +52,9 @@ $env:MCP_TOKEN = [guid]::NewGuid().ToString("N")
 go run ./apps/server
 ```
 
-打开控制台的 **构建 Worker 镜像**，点击 **开始构建**。Server 将 Worker 与第三方源码放入临时构建上下文，再由选定的容器后端完成编译并构建 `webridge/wechat:local`；Go 编译输出与其他阶段一起显示在构建日志中。Dockerfile 将 `WEBRIDGE_WORKER_PORT` 固定为 `23100`，供 Worker 和健康检查使用。配置密钥后，Server 根据镜像标签 `webridge.worker.port` 将容器端口映射到本机随机端口。新容器要求 `webridge.worker.environment=1` 标签，以确认镜像支持从环境变量读取凭据；旧镜像需要重新构建。构建最长运行一小时，关闭页面不影响构建，退出控制中心会中止构建。
+打开控制台的 **构建 Worker 镜像**，点击 **开始构建**。Server 将 Worker 与第三方源码放入临时构建上下文，再由选定的容器后端完成编译并构建 `webridge/wechat:local`；Go 编译输出与其他阶段一起显示在构建日志中。Dockerfile 将 `WEBRIDGE_WORKER_PORT` 固定为 `23100`，供 Worker 和健康检查使用。在 `host` 模式下配置密钥后，Server 根据镜像标签 `webridge.worker.port` 将容器端口映射到本机随机端口。新容器要求 `webridge.worker.environment=1` 标签，以确认镜像支持从环境变量读取凭据；旧镜像需要重新构建。构建最长运行一小时，关闭页面不影响构建，退出控制中心会中止构建。
 
-从控制台启动实例。日常使用直接打开浏览器预览即可。若需单独测试 Worker，用 `wslc container ls` 或 `docker container ls` 查看端口映射，将示例端口换成本机端口，在 PowerShell 7 的提示中输入该实例创建时使用的 API key。
+从控制台启动实例。日常使用直接打开浏览器预览即可。在 `host` 模式下单独测试 Worker 时，用 `wslc container ls` 或 `docker container ls` 查看端口映射，将示例端口换成本机端口，在 PowerShell 7 的提示中输入该实例创建时使用的 API key。
 
 ```powershell
 $base = 'http://127.0.0.1:62151'
@@ -76,7 +78,7 @@ $frame.RawContentLength
 
 ### 从控制中心查询
 
-设置密钥后，使用 `GET /v1/instances/{id}` 查询运行中的实例。控制中心会先核对容器归属、启动标识和端口映射。下面是详情响应中新增字段的示例。
+设置密钥后，使用 `GET /v1/instances/{id}` 查询运行中的实例。控制中心会先核对容器归属、启动标识和当前连接地址。下面是详情响应中新增字段的示例。
 
 ```json
 {

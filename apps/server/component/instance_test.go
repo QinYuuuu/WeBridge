@@ -3,6 +3,7 @@ package component
 import (
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -37,7 +38,7 @@ func newFixture(t *testing.T) *componentFixture {
 		client:       mockworker.NewMockClient(t),
 	}
 	clients := mockworker.NewMockClientFactory(t)
-	clients.EXPECT().ForPort(uint16(62151), "saved-key").Return(f.client).Maybe()
+	clients.EXPECT().ForEndpoint(netip.MustParseAddrPort("127.0.0.1:62151"), "saved-key").Return(f.client).Maybe()
 	f.instanceComponentImpl = &instanceComponentImpl{
 		instances: f.instances, operations: f.operations, runtime: f.runtime,
 		wake:          make(chan struct{}, 1),

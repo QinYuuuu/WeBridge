@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -151,8 +152,7 @@ func (c *instanceComponentImpl) Get(ctx context.Context, id string) (types.Insta
 	return c.withWMPF(ctx, item), nil
 }
 
-// withWMPF exposes the MCP endpoint only while the current container boot is
-// running with a published loopback port, using its saved authentication token.
+// Resolve the MCP endpoint for the current boot only.
 func (c *instanceComponentImpl) withWMPF(ctx context.Context, item types.Instance) types.Instance {
 	token := item.Environment["MCP_TOKEN"]
 	if token == "" || !workerReady(item) {
@@ -162,6 +162,10 @@ func (c *instanceComponentImpl) withWMPF(ctx context.Context, item types.Instanc
 	defer cancel()
 	state, err := c.runtime.Inspect(bounded, container.Spec{InstanceID: item.ID})
 	if err != nil || !state.Exists || !state.Running || state.WMPFPort == 0 || state.BootID != item.Boot {
+		return item
+	}
+	if state.InternalIP.IsValid() {
+		item.WMPF = &types.WMPFInfo{Available: true, InternalEndpoint: netip.AddrPortFrom(state.InternalIP, state.WMPFPort)}
 		return item
 	}
 	item.WMPF = &types.WMPFInfo{
