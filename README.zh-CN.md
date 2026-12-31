@@ -27,7 +27,9 @@ WeBridge 用于在浏览器中管理多个隔离的 Linux 微信实例：扫码�
 
 ### 1. 准备运行环境
 
-安装 Git，以及 [go.work](go.work) 指定的 Go 工具链，当前为 **Go 1.26.12**。容器运行时任选一种：
+安装 Git 和 [go.work](go.work) 指定的 Go 工具链，当前为 **Go 1.26.12**。如果使用 [mise 或 asdf](#开发)，可以在第 2 步克隆仓库后再安装 Go。
+
+容器运行时任选一种。
 
 | 运行方式 | 环境要求 | `config.toml` 设置 |
 | --- | --- | --- |
@@ -297,6 +299,26 @@ SQLite 保存实例信息、操作记录和创建时的容器凭据；微信数�
 POST 请求使用 JSON，并携带 16–200 字节的 `Idempotency-Key`；删除实例也需要该键。创建、取帧和关闭预览使用同一个页面随机 UUID 作为 `X-Preview-Token`；接管 WebSocket 通过首条文本消息发送该令牌。详见[预览与接管协议](docs/wechat-launch.zh-CN.md#人工接管)。
 
 ## 开发
+
+仓库通过 [`.tool-versions`](.tool-versions) 固定 Go 和 Node.js 版本。任选以下一种版本管理器，按链接中的说明完成安装和 Shell 配置后，在仓库根目录执行对应命令。
+
+**[mise](https://mise.jdx.dev/getting-started.html)**
+
+```sh
+mise install
+mise current
+```
+
+**[asdf](https://asdf-vm.com/guide/getting-started.html)**（已安装的插件可跳过对应的添加命令）
+
+```sh
+asdf plugin add golang https://github.com/asdf-community/asdf-golang.git
+asdf plugin add nodejs https://github.com/asdf-vm/asdf-nodejs.git
+asdf install
+asdf current
+```
+
+`.tool-versions` 更新后，重新运行 `mise install` 或 `asdf install` 即可。
 
 安装 GNU Make 后，在仓库根目录用 `make` 编译控制中心，`make run` 从源码启动，`make check` 运行静态检查，`make test` 运行测试。
 
