@@ -27,7 +27,9 @@ The management UI, REST API and platform MCP endpoint have **no user authenticat
 
 ### 1. Prepare the host
 
-Install Git and the Go toolchain declared in [go.work](go.work), currently **Go 1.26.12**, then choose one container runtime:
+Install Git and the Go toolchain declared in [go.work](go.work), currently **Go 1.26.12**. If you use [mise or asdf](#development), you can install Go after cloning the repository in step 2.
+
+Choose one container runtime.
 
 | Runtime | Requirements | `config.toml` setting |
 | --- | --- | --- |
@@ -299,6 +301,26 @@ The management API uses the control-center address. It is separate from the auth
 POST requests use JSON and a 16–200 byte `Idempotency-Key`; deleting an instance also requires that key. Preview creation, frame requests and deletion share a per-page UUID in `X-Preview-Token`; the control WebSocket sends it as its first text message. See the [preview protocol](docs/wechat-launch.zh-CN.md#人工接管) for details.
 
 ## Development
+
+The repository pins Go and Node.js versions in [`.tool-versions`](.tool-versions). Set up one of the following version managers in your shell, then run its commands from the repository root.
+
+**[mise](https://mise.jdx.dev/getting-started.html)**
+
+```sh
+mise install
+mise current
+```
+
+**[asdf](https://asdf-vm.com/guide/getting-started.html)** (skip any plugins you already have)
+
+```sh
+asdf plugin add golang https://github.com/asdf-community/asdf-golang.git
+asdf plugin add nodejs https://github.com/asdf-vm/asdf-nodejs.git
+asdf install
+asdf current
+```
+
+When `.tool-versions` changes, run `mise install` or `asdf install` again.
 
 With GNU Make installed, run `make` at the repository root to build the server, `make run` to start it from source, `make check` for static checks, or `make test` for tests.
 
